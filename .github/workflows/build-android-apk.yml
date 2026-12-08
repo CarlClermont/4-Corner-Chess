@@ -1,0 +1,37 @@
+name: Build Android Host APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Sync web assets into Android project
+        run: node scripts/sync-android-assets.js
+
+      - name: Build Debug APK (zero 3rd-party app dependencies)
+        working-directory: android
+        run: gradle assembleDebug
+
+      - name: Upload CornerChessHost APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: CornerChessHost-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk

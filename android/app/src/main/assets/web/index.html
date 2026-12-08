@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f1117" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Corner Chess" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <title>4-Player 2v2 Corner Chess</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="top-bar">
+      <div class="brand">
+        <div class="brand-row">
+          <h1>4-Player 2v2 Corner Chess</h1>
+          <span id="roomChip" class="room-chip hidden">
+            <span id="connDot" class="conn-dot"></span>
+            <span id="roomChipText">ROOM</span>
+          </span>
+        </div>
+        <span class="brand-sub">12×12 Board · 2×2 Center Void · Local Wi-Fi Sync</span>
+      </div>
+      <div class="top-actions">
+        <button id="shareBtn" class="btn btn-primary hidden" type="button">Share / QR</button>
+        <button id="lobbyBtn" class="btn hidden" type="button">Lobby</button>
+        <button id="undoBtn" class="btn hidden" type="button" disabled>Undo</button>
+        <button id="resetBtn" class="btn btn-danger hidden" type="button">Reset</button>
+      </div>
+    </header>
+
+    <!-- Lobby View -->
+    <section id="lobbyView" class="lobby-view">
+      <div class="lobby-hero">
+        <div>
+          <h2>Play Together on Nearby Phones</h2>
+          <p>Create a local room and share the QR code or Wi-Fi link. Works on both iPhone and Android with zero external dependencies.</p>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="lobbyNameInput">Your Display Name</label>
+          <input id="lobbyNameInput" class="text-input" type="text" maxlength="24" placeholder="e.g. Alex" autocomplete="nickname" />
+        </div>
+
+        <div class="lobby-actions-row">
+          <button id="createRoomBtn" class="btn btn-primary" type="button">Create Local Multiplayer Room</button>
+        </div>
+
+        <div class="lobby-divider">or join with room code</div>
+
+        <form id="joinRoomForm" class="join-row">
+          <input id="joinCodeInput" class="text-input code-input" type="text" maxlength="6" placeholder="ABCD" autocomplete="off" autocapitalize="characters" />
+          <button class="btn btn-success" type="submit">Join Room</button>
+        </form>
+
+        <div id="lanBanner" class="lan-banner hidden">
+          <span>Nearby phones on the same Wi-Fi can open:</span>
+          <code id="lanBannerUrl"></code>
+          <span id="serverMetaNote" class="server-meta-note"></span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">Active &amp; Saved Games</h3>
+          <button id="refreshRoomsBtn" class="btn btn-sm" type="button">Refresh</button>
+        </div>
+        <div id="activeRoomsList" class="active-rooms-list">
+          <div class="empty-rooms">Checking local server…</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">Single-Device Mode</h3>
+        </div>
+        <button id="passPlayBtn" class="btn" type="button" style="width:100%;">Pass &amp; Play on This Device (Offline)</button>
+      </div>
+    </section>
+
+    <!-- Main Game View -->
+    <main id="gameView" class="main-grid hidden">
+      <!-- Board Column -->
+      <section class="board-column">
+        <div id="serverPausedBanner" class="paused-banner hidden" role="alert">
+          <div class="paused-banner-text">
+            <strong>Host Server Paused — Game Saved</strong>
+            <span id="serverPausedMsg">The host paused due to inactivity. Restart the host and tap Reconnect to continue.</span>
+          </div>
+          <button id="reconnectRoomBtn" class="btn btn-sm btn-primary" type="button">Reconnect</button>
+        </div>
+
+        <div id="statusBanner" class="status-banner" aria-live="polite">
+          <div class="turn-pill">
+            <span id="turnDot" class="turn-dot"></span>
+            <span id="turnText">P1 Blue (Team A) to move</span>
+          </div>
+          <div id="alertBadges" class="alert-badges"></div>
+        </div>
+
+        <div class="board-frame">
+          <div id="chessBoard" class="chess-board" role="grid" aria-label="12 by 12 Four-Player Chess Board"></div>
+        </div>
+
+        <div class="board-footer">
+          <span id="viewOrientLabel">View: Blue Corner Bottom-Left</span>
+          <div class="board-footer-actions">
+            <button id="autoOrientBtn" class="btn btn-sm" type="button">Auto-Orient: On</button>
+            <button id="rotateBoardBtn" class="btn btn-sm" type="button">Rotate ↻</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Sidebar Column -->
+      <aside class="sidebar-column">
+        <!-- 4 Player Cards & Seats -->
+        <div class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">Players &amp; Seats (Clockwise)</h2>
+            <span id="onlineCountBadge" class="progress-counter hidden">1 online</span>
+          </div>
+
+          <div id="multiplayerSeatControls" class="quick-seat-bar hidden">
+            <button id="claimTeamABtn" class="btn btn-sm" type="button">Claim Team A</button>
+            <button id="claimTeamBBtn" class="btn btn-sm" type="button">Claim Team B</button>
+            <button id="freeControlBtn" class="toggle-chip" type="button">Free Control: Off</button>
+          </div>
+
+          <div id="playersGrid" class="players-grid"></div>
+
+          <div id="identityRow" class="identity-row hidden">
+            <input id="inGameNameInput" class="text-input" type="text" maxlength="24" placeholder="Your name" />
+            <button id="saveNameBtn" class="btn btn-sm" type="button">Save Name</button>
+          </div>
+        </div>
+
+        <!-- Move History -->
+        <div class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">Move History</h2>
+          </div>
+          <div id="historyList" class="history-list"></div>
+        </div>
+
+        <!-- Collapsible Rules Reference -->
+        <details class="rules-box">
+          <summary>Rules Reference</summary>
+          <div class="rules-body">
+            <p><strong>Teams &amp; Turn Order:</strong> Team A (Cool: Blue BL &amp; Teal TR) vs. Team B (Warm: Amber TL &amp; Crimson BR). Turns proceed clockwise: Blue → Amber → Teal → Crimson. Teammates cannot capture each other.</p>
+            <p><strong>2×2 Center Void &amp; Unlimited Range:</strong> The center 2×2 chasm (f6–g7) is impassable; no piece may land on or slide through it (Knights may leap over). Rooks, Bishops, and Queens have unlimited sliding range across the 12×12 board.</p>
+            <p><strong>Asymmetric Corner Setup:</strong> Each player starts with 1 Light-squared and 1 Dark-squared Bishop in their 4×4 home corner.</p>
+            <p><strong>Pawns &amp; Permanent 2×2 Lane Lock:</strong> Pawns move 1 square straight (or 2 on their first move) in either forward direction away from their home corner. Once a pawn enters or crosses the 2×2 center row band (rows 6–7) or column band (cols f–g), it is permanently locked to moving and capturing along that committed direction even after passing through the 2×2 threshold. Diagonal and En Passant captures follow only the pawn's currently allowed forward direction(s).</p>
+            <p><strong>4-Player En Passant:</strong> Double-moving a pawn registers its skipped square as an En Passant target (purple dashed <em>e.p.</em> ring) until the start of that player's next turn, allowing either opposing player to capture it. If any other piece lands on that skipped square during the intervening turns, the En Passant target is immediately canceled.</p>
+            <p><strong>Self-Check, Turn Skipping &amp; Draws:</strong> You cannot move into check, and if you are in check you must escape if able. If you are in inescapable check (0 escaping moves), you may still play any pseudo-legal move while waiting for a teammate rescue or King topple. Players with 0 pieces—or players whose King is already toppled and have 0 legal moves—have their turn automatically skipped. A game ends in a <strong>Draw</strong> upon: (1) <strong>Stalemate</strong> (a player with a live King is not in check and has 0 legal moves), (2) <strong>Insufficient Mating Material</strong> (no Pawns, Queens, or Rooks remain and each team has at most 1 Knight or Bishop), or (3) the <strong>50-Round No-Progress Rule</strong> (200 consecutive active turns without a pawn move or capture).</p>
+            <p><strong>King Toppling &amp; Promotions:</strong> If your King is toppled, you continue playing normally, and your pawns can still promote upon reaching either opposite end wall. Capture <em>both</em> enemy Kings to win.</p>
+          </div>
+        </details>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Share / QR Modal -->
+  <div id="shareModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle">
+    <div class="modal-card">
+      <h2 id="shareModalTitle">Invite Nearby Phones</h2>
+      <p>Have friends on the same Wi-Fi scan this QR code with their iPhone or Android camera, or open the link below.</p>
+      <div id="qrContainer" class="qr-wrap"></div>
+      <div id="shareUrlBox" class="share-url-box"></div>
+
+      <div id="adapterPickerWrap" class="adapter-picker hidden">
+        <label class="field-label" for="adapterSelect">Network Interface (if link doesn't load)</label>
+        <select id="adapterSelect" class="select-input"></select>
+      </div>
+
+      <div class="share-btn-row">
+        <button id="copyLinkBtn" class="btn btn-primary" type="button">Copy Link</button>
+        <button id="nativeShareBtn" class="btn btn-success hidden" type="button">Share…</button>
+      </div>
+      <button id="closeShareBtn" class="btn" type="button" style="width:100%;">Done</button>
+    </div>
+  </div>
+
+  <!-- Promotion Modal -->
+  <div id="promoModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="promoTitle">
+    <div class="modal-card">
+      <h2 id="promoTitle">Promote Pawn</h2>
+      <p>Choose a piece for your promoted pawn:</p>
+      <div id="promoGrid" class="promo-grid"></div>
+    </div>
+  </div>
+
+  <!-- Victory / Draw Modal -->
+  <div id="victoryModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="victoryTitle">
+    <div class="modal-card">
+      <h2 id="victoryTitle">Victory!</h2>
+      <p id="victoryDesc"></p>
+      <button id="playAgainBtn" class="btn btn-primary" type="button" style="width:100%;">Play Again</button>
+      <button id="dismissVictoryBtn" class="btn btn-ghost" type="button" style="width:100%; margin-top:8px;">Inspect Board</button>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="/shared/engine.js"></script>
+  <script src="/qr.js"></script>
+  <script src="/client.js"></script>
+</body>
+</html>

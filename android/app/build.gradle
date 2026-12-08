@@ -1,0 +1,55 @@
+plugins {
+    id("com.android.application")
+}
+
+android {
+    namespace = "com.cornerchess.host"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "com.cornerchess.host"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = 1
+        versionName = "1.0.0"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_1_8
+        targetCompatibility = JavaVersion.VERSION_1_8
+    }
+}
+
+// Keep APK web assets automatically synced with ../../public and ../../shared/engine.js
+tasks.register("syncWebAssets") {
+    doLast {
+        def webOut = file("src/main/assets/web")
+        def sharedOut = file("src/main/assets/web/shared")
+        def rootPublic = file("../../public")
+        def rootEngine = file("../../shared/engine.js")
+        if (rootPublic.exists() && rootEngine.exists()) {
+            copy {
+                from(rootPublic)
+                into(webOut)
+            }
+            copy {
+                from(rootEngine)
+                into(sharedOut)
+            }
+        }
+    }
+}
+
+tasks.named("preBuild") {
+    dependsOn("syncWebAssets")
+}
+
+// Zero third-party library dependencies — pure Android SDK + Java standard library only!
+dependencies {
+}
