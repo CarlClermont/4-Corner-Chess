@@ -45,7 +45,7 @@
     selected: null,
     validMoves: [],
     viewRotation: 0,       // 0=Blue BL, 1=Amber BL, 2=Teal BL, 3=Crimson BL
-    autoOrient: true,
+    autoOrient: false,
     eventSource: null,
     connStatus: 'offline', // 'connected' | 'reconnecting' | 'offline'
     serverInfo: null,
