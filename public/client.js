@@ -895,9 +895,19 @@
       el.onlineCountBadge.textContent = app.room.onlineCount + ' online';
     }
 
+    // Match the 2x2 grid positions (TL, TR, BL, BR) to the current board rotation
+    var rot = app.viewRotation;
+    var visualOrder = [
+      (rot + 1) % 4, // Top-Left
+      (rot + 2) % 4, // Top-Right
+      rot % 4,       // Bottom-Left
+      (rot + 3) % 4  // Bottom-Right
+    ];
+    var visualCorners = ['TL', 'TR', 'BL', 'BR'];
+
     el.playersGrid.innerHTML = '';
-    for (var i = 0; i < PLAYERS.length; i++) {
-      (function (p) {
+    for (var i = 0; i < visualOrder.length; i++) {
+      (function (p, cornerLabel) {
         var card = document.createElement('div');
         var isActive = game.turn === p.id && game.winnerTeam === null && game.drawReason === null;
         var seat = online ? app.room.seats[p.id] : null;
@@ -909,7 +919,7 @@
         head.className = 'player-head';
         head.innerHTML =
           '<div class="player-name"><span class="swatch" style="background:' + p.color + ';"></span>' + p.name + '</div>' +
-          '<span class="team-tag">' + p.teamName + ' · ' + p.corner + '</span>';
+          '<span class="team-tag">' + p.teamName + ' · ' + cornerLabel + '</span>';
         card.appendChild(head);
 
         if (online) {
@@ -997,7 +1007,7 @@
         card.appendChild(capsRow);
 
         el.playersGrid.appendChild(card);
-      })(PLAYERS[i]);
+      })(PLAYERS[visualOrder[i]], visualCorners[i]);
     }
   }
 
@@ -1184,12 +1194,14 @@
       app.autoOrient = false;
       app.viewRotation = (app.viewRotation + 1) % 4;
       renderBoard();
+      renderPlayers();
     });
 
     el.autoOrientBtn.addEventListener('click', function () {
       app.autoOrient = !app.autoOrient;
       updateAutoOrientation();
       renderBoard();
+      renderPlayers();
     });
 
     // Name save in-game
