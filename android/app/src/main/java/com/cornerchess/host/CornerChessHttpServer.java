@@ -789,8 +789,8 @@ public final class CornerChessHttpServer {
                 }
 
                 if ("undo".equals(type)) {
-                    if (!clientIsSeatedOrHostLocked(room, clientId)) {
-                        return errorResp(403, "Claim a seat to undo moves.");
+                    if (!clientId.equals(room.hostClientId)) {
+                        return errorResp(403, "Only the room host can undo moves.");
                     }
                     CornerChessEngine.ActionResult res = CornerChessEngine.applyUndo(room.game, client.name);
                     if (!res.ok) return errorResp(400, res.error);
@@ -799,8 +799,8 @@ public final class CornerChessHttpServer {
                 }
 
                 if ("reset".equals(type)) {
-                    if (!clientIsSeatedOrHostLocked(room, clientId)) {
-                        return errorResp(403, "Claim a seat to reset the game.");
+                    if (!clientId.equals(room.hostClientId)) {
+                        return errorResp(403, "Only the room host can reset the game.");
                     }
                     room.game = CornerChessEngine.createInitialState();
                     room.game.logs.add(0, new CornerChessEngine.LogEntry("\uD83D\uDD04 " + client.name + " started a fresh game.", "#9ca3af"));

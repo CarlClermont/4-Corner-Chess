@@ -390,6 +390,17 @@ async function testServerSyncPersistenceAndTimeout() {
           return r.game.turn === 1 && r.game.board[6][0] && r.game.board[6][0].player === 0;
         });
         assert.strictEqual(bobSynced.game.turn, 1);
+
+        // Non-host (Bob) cannot undo or reset (403)
+        var bobUndo = await httpRequest(port1, 'POST', '/api/rooms/' + roomCode + '/action', {
+          clientId: 'bob_phone', name: 'Bob', type: 'undo'
+        });
+        assert.strictEqual(bobUndo.status, 403, 'Non-host must not be allowed to undo');
+
+        var bobReset = await httpRequest(port1, 'POST', '/api/rooms/' + roomCode + '/action', {
+          clientId: 'bob_phone', name: 'Bob', type: 'reset'
+        });
+        assert.strictEqual(bobReset.status, 403, 'Non-host must not be allowed to reset');
       } finally {
         sseAlice.close();
         sseBob.close();
@@ -459,6 +470,19 @@ async function testServerSyncPersistenceAndTimeout() {
       assert.strictEqual(afterIdle.status, 200);
       assert.strictEqual(afterIdle.json.room.game.turn, 2, 'State after Bob move persisted across idle shutdown');
       assert(afterIdle.json.room.game.board[0][5] && afterIdle.json.room.game.board[0][5].player === 1);
+
+      // Host (Alice) CAN undo and reset
+      var aliceUndo = await httpRequest(port3, 'POST', '/api/rooms/' + roomCode + '/action', {
+        clientId: 'alice_phone', name: 'Alice', type: 'undo'
+      });
+      assert.strictEqual(aliceUndo.status, 200, 'Host must be allowed to undo');
+      assert.strictEqual(aliceUndo.json.room.game.turn, 1);
+
+      var aliceReset = await httpRequest(port3, 'POST', '/api/rooms/' + roomCode + '/action', {
+        clientId: 'alice_phone', name: 'Alice', type: 'reset'
+      });
+      assert.strictEqual(aliceReset.status, 200, 'Host must be allowed to reset');
+      assert.strictEqual(aliceReset.json.room.game.turn, 0);
 
       var delRes = await httpRequest(port3, 'DELETE', '/api/rooms/' + roomCode);
       assert.strictEqual(delRes.status, 200);

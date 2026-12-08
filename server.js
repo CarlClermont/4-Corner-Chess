@@ -601,8 +601,8 @@ function createAppServer(options) {
     }
 
     if (type === 'undo') {
-      if (!clientIsSeatedOrHost(room, clientId)) {
-        return { status: 403, error: 'Claim a seat to undo moves.' };
+      if (room.hostClientId !== clientId) {
+        return { status: 403, error: 'Only the room host can undo moves.' };
       }
       var undoResult = Engine.applyUndo(room.game, client.name);
       if (!undoResult.ok) {
@@ -613,8 +613,8 @@ function createAppServer(options) {
     }
 
     if (type === 'reset') {
-      if (!clientIsSeatedOrHost(room, clientId)) {
-        return { status: 403, error: 'Claim a seat to reset the game.' };
+      if (room.hostClientId !== clientId) {
+        return { status: 403, error: 'Only the room host can reset the game.' };
       }
       room.game = Engine.createInitialState();
       room.game.logs.unshift({

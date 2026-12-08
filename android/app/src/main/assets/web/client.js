@@ -486,6 +486,7 @@
     el.promoModal.classList.add('hidden');
     el.victoryModal.classList.add('hidden');
     el.shareModal.classList.add('hidden');
+    el.resetModal.classList.add('hidden');
     el.serverPausedBanner.classList.add('hidden');
     showLobbyView();
     loadActiveRooms();
@@ -611,11 +612,15 @@
   }
 
   function handleReset() {
-    var game = getActiveGame();
-    var hasMoves = game && (game.historyLength > 0 || (game.history && game.history.length > 0));
-    if (hasMoves && !window.confirm('Reset the board and start a fresh game?')) {
+    if (app.mode === 'online' && !isHost()) {
+      showToast('Only the room host can reset the game.', true);
       return;
     }
+    el.resetModal.classList.remove('hidden');
+  }
+
+  function performReset() {
+    el.resetModal.classList.add('hidden');
     if (app.mode === 'offline') {
       app.offlineGame = Engine.createInitialState();
       app.selected = null;
@@ -707,9 +712,10 @@
   // Renderers
   function renderTopBar() {
     var inGame = app.mode !== 'lobby';
+    var canAdminGame = app.mode === 'offline' || isHost();
     el.lobbyBtn.classList.toggle('hidden', !inGame);
-    el.undoBtn.classList.toggle('hidden', !inGame);
-    el.resetBtn.classList.toggle('hidden', !inGame);
+    el.undoBtn.classList.toggle('hidden', !inGame || !canAdminGame);
+    el.resetBtn.classList.toggle('hidden', !inGame || !canAdminGame);
     el.shareBtn.classList.toggle('hidden', app.mode !== 'online');
 
     if (app.mode === 'online' && app.roomCode) {
@@ -1076,6 +1082,9 @@
       el.victoryDesc.textContent = game.drawReason;
     }
 
+    var canResetNow = app.mode === 'offline' || isHost();
+    el.playAgainBtn.classList.toggle('hidden', !canResetNow);
+
     if (endSig) {
       if (app.lastEndSignature !== endSig) {
         app.lastEndSignature = endSig;
@@ -1144,6 +1153,10 @@
       copyLinkBtn: document.getElementById('copyLinkBtn'),
       nativeShareBtn: document.getElementById('nativeShareBtn'),
       closeShareBtn: document.getElementById('closeShareBtn'),
+
+      resetModal: document.getElementById('resetModal'),
+      cancelResetBtn: document.getElementById('cancelResetBtn'),
+      confirmResetBtn: document.getElementById('confirmResetBtn'),
 
       promoModal: document.getElementById('promoModal'),
       promoGrid: document.getElementById('promoGrid'),
@@ -1240,20 +1253,17 @@
       if (e.target === el.shareModal) el.shareModal.classList.add('hidden');
     });
 
-    // Victory modal events
-    el.playAgainBtn.addEventListener('click', function () {
-      el.victoryModal.classList.add('hidden');
-      if (app.mode === 'offline') {
-        app.offlineGame = Engine.createInitialState();
-        app.selected = null;
-        app.validMoves = [];
-        app.lastEndSignature = null;
-        renderAll();
-      } else {
-        app.lastEndSignature = null;
-        sendRoomAction({ type: 'reset' }).catch(function () {});
-      }
+    // Reset confirmation modal events
+    el.cancelResetBtn.addEventListener('click', function () {
+      el.resetModal.classList.add('hidden');
     });
+    el.confirmResetBtn.addEventListener('click', performReset);
+    el.resetModal.addEventListener('click', function (e) {
+      if (e.target === el.resetModal) el.resetModal.classList.add('hidden');
+    });
+
+    // Victory modal events
+    el.playAgainBtn.addEventListener('click', performReset);
     el.dismissVictoryBtn.addEventListener('click', function () {
       el.victoryModal.classList.add('hidden');
     });
