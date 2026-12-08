@@ -888,14 +888,11 @@
     if (!game) return;
 
     var online = app.mode === 'online' && app.room;
-    el.multiplayerSeatControls.classList.toggle('hidden', !online);
     el.identityRow.classList.toggle('hidden', !online);
     el.onlineCountBadge.classList.toggle('hidden', !online);
 
     if (online) {
       el.onlineCountBadge.textContent = app.room.onlineCount + ' online';
-      el.freeControlBtn.textContent = 'Free Control: ' + (app.room.freeControl ? 'On' : 'Off');
-      el.freeControlBtn.classList.toggle('active', Boolean(app.room.freeControl));
     }
 
     el.playersGrid.innerHTML = '';
@@ -1123,10 +1120,6 @@
       rotateBoardBtn: document.getElementById('rotateBoardBtn'),
 
       onlineCountBadge: document.getElementById('onlineCountBadge'),
-      multiplayerSeatControls: document.getElementById('multiplayerSeatControls'),
-      claimTeamABtn: document.getElementById('claimTeamABtn'),
-      claimTeamBBtn: document.getElementById('claimTeamBBtn'),
-      freeControlBtn: document.getElementById('freeControlBtn'),
       playersGrid: document.getElementById('playersGrid'),
       identityRow: document.getElementById('identityRow'),
       inGameNameInput: document.getElementById('inGameNameInput'),
@@ -1197,22 +1190,6 @@
       app.autoOrient = !app.autoOrient;
       updateAutoOrientation();
       renderBoard();
-    });
-
-    // Quick team claims & free control
-    el.claimTeamABtn.addEventListener('click', function () {
-      sendRoomAction({ type: 'claim_seat', seats: [0, 2], replace: true }).then(function () {
-        showToast('Claimed Team A (Blue & Teal)!');
-      }).catch(function () {});
-    });
-    el.claimTeamBBtn.addEventListener('click', function () {
-      sendRoomAction({ type: 'claim_seat', seats: [1, 3], replace: true }).then(function () {
-        showToast('Claimed Team B (Amber & Crimson)!');
-      }).catch(function () {});
-    });
-    el.freeControlBtn.addEventListener('click', function () {
-      if (!app.room) return;
-      sendRoomAction({ type: 'set_free_control', enabled: !app.room.freeControl }).catch(function () {});
     });
 
     // Name save in-game
