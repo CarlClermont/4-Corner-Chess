@@ -27,7 +27,7 @@
       <div class="lobby-hero">
         <div>
           <h2>Play Together on Nearby Phones</h2>
-          <p>Create a local room and share the QR code or Wi-Fi link. Works on both iPhone and Android with zero external dependencies.</p>
+          <p>Create a local room and share the QR code or Wi-Fi link.</p>
         </div>
 
         <div class="field-group">
@@ -39,18 +39,21 @@
           <button id="createRoomBtn" class="btn btn-primary" type="button">Create Local Multiplayer Room</button>
         </div>
 
-        <div class="lobby-divider">or join with room code</div>
-
-        <form id="joinRoomForm" class="join-row">
-          <input id="joinCodeInput" class="text-input code-input" type="text" maxlength="6" placeholder="ABCD" autocomplete="off" autocapitalize="characters" />
-          <button class="btn btn-success" type="submit">Join Room</button>
-        </form>
-
         <div id="lanBanner" class="lan-banner hidden">
           <span>Nearby phones on the same Wi-Fi can open:</span>
           <code id="lanBannerUrl"></code>
           <span id="serverMetaNote" class="server-meta-note"></span>
         </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">Join With Room Code</h3>
+        </div>
+        <form id="joinRoomForm" class="join-row">
+          <input id="joinCodeInput" class="text-input code-input" type="text" maxlength="6" placeholder="ABCD" autocomplete="off" autocapitalize="characters" />
+          <button class="btn btn-success" type="submit">Join Room</button>
+        </form>
       </div>
 
       <div class="panel">
