@@ -866,7 +866,7 @@
       if (Engine.isKingInCheck(game, game.turn) && !Engine.hasAnySafeMove(game, game.turn)) {
         var incSpan = document.createElement('span');
         incSpan.className = 'badge badge-mate';
-        incSpan.textContent = 'INESCAPABLE CHECK — PLAY ANY MOVE';
+        incSpan.textContent = 'CHECKMATE (UNFROZEN) — PLAY ANY MOVE';
         el.alertBadges.appendChild(incSpan);
       }
       for (var i = 0; i < alerts.length; i++) {

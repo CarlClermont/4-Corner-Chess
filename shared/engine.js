@@ -132,6 +132,7 @@
       board: board,
       turn: 0,
       kingAlive: [true, true, true, true],
+      checkmateSkipUsed: [false, false, false, false],
       enPassant: [null, null, null, null],
       captured: [[], [], [], []],
       lastMove: null,
@@ -149,6 +150,7 @@
       board: state.board,
       turn: state.turn,
       kingAlive: state.kingAlive,
+      checkmateSkipUsed: state.checkmateSkipUsed || [false, false, false, false],
       enPassant: state.enPassant,
       captured: state.captured,
       lastMove: state.lastMove,
@@ -164,6 +166,7 @@
       board: state.board,
       turn: state.turn,
       kingAlive: state.kingAlive,
+      checkmateSkipUsed: state.checkmateSkipUsed || [false, false, false, false],
       enPassant: state.enPassant,
       captured: state.captured,
       lastMove: state.lastMove,
@@ -616,13 +619,17 @@
   function advanceTurn(state) {
     if (state.winnerTeam !== null || state.drawReason !== null) return;
     if (checkEndgameDraws(state)) return;
+    if (!Array.isArray(state.checkmateSkipUsed) || state.checkmateSkipUsed.length !== 4) {
+      state.checkmateSkipUsed = [false, false, false, false];
+    }
 
-    for (var attempts = 0; attempts < 4; attempts++) {
+    for (var attempts = 0; attempts < 8; attempts++) {
       state.turn = (state.turn + 1) % 4;
       state.enPassant[state.turn] = null;
 
       var pieceCount = countPlayerPieces(state, state.turn, state.board);
       if (pieceCount === 0) {
+        state.checkmateSkipUsed[state.turn] = false;
         state.logs.unshift({
           text: '⏭ ' + PLAYERS[state.turn].short + ' has no pieces — turn skipped.',
           color: '#9ca3af'
@@ -635,6 +642,7 @@
       var hasSafe = hasAnySafeMove(state, state.turn, state.board, state.enPassant);
 
       if (!kingActive && !hasSafe) {
+        state.checkmateSkipUsed[state.turn] = false;
         state.logs.unshift({
           text: '⏭ ' + PLAYERS[state.turn].short + ' (King toppled) has no legal moves — turn skipped.',
           color: '#9ca3af'
@@ -643,6 +651,7 @@
       }
 
       if (kingActive && !inCheck && !hasSafe) {
+        state.checkmateSkipUsed[state.turn] = false;
         state.drawReason = 'Stalemate: ' + PLAYERS[state.turn].name + ' has no legal moves.';
         state.logs.unshift({
           text: '🤝 DRAW — ' + state.drawReason,
@@ -651,7 +660,15 @@
         return;
       }
 
-      if (inCheck && !hasSafe) {
+      if (kingActive && inCheck && !hasSafe) {
+        if (!state.checkmateSkipUsed[state.turn]) {
+          state.checkmateSkipUsed[state.turn] = true;
+          state.logs.unshift({
+            text: '❄️ ' + PLAYERS[state.turn].short + ' is in checkmate — turn frozen (1-turn skip)!',
+            color: '#ef4444'
+          });
+          continue;
+        }
         if (!hasAnyPseudoMove(state, state.turn, state.board, state.enPassant)) {
           state.logs.unshift({
             text: '⏭ ' + PLAYERS[state.turn].short + ' is in inescapable check with 0 moves — turn skipped.',
@@ -659,8 +676,10 @@
           });
           continue;
         }
+        return;
       }
 
+      state.checkmateSkipUsed[state.turn] = false;
       return;
     }
 
@@ -771,6 +790,9 @@
 
     if (target && target.type === 'K') {
       state.kingAlive[target.player] = false;
+      if (Array.isArray(state.checkmateSkipUsed)) {
+        state.checkmateSkipUsed[target.player] = false;
+      }
       state.logs.unshift({
         text: '👑 ' + PLAYERS[target.player].short + '\'s King TOPPLED! (Still active)',
         color: '#ef4444'
@@ -838,6 +860,9 @@
     state.board = snap.board;
     state.turn = snap.turn;
     state.kingAlive = snap.kingAlive;
+    state.checkmateSkipUsed = Array.isArray(snap.checkmateSkipUsed)
+      ? snap.checkmateSkipUsed
+      : [false, false, false, false];
     state.enPassant = snap.enPassant;
     state.captured = snap.captured;
     state.lastMove = snap.lastMove;

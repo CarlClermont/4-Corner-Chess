@@ -269,6 +269,7 @@ public final class CornerChessEngine {
         public Piece[][] board = new Piece[BOARD_SIZE][BOARD_SIZE];
         public int turn = 0;
         public boolean[] kingAlive = new boolean[]{true, true, true, true};
+        public boolean[] checkmateSkipUsed = new boolean[]{false, false, false, false};
         public EnPassant[] enPassant = new EnPassant[4];
         @SuppressWarnings("unchecked")
         public List<CapturedPiece>[] captured = new List[]{
@@ -316,6 +317,10 @@ public final class CornerChessEngine {
             for (int i = 0; i < 4; i++) ka.put(kingAlive[i]);
             o.put("kingAlive", ka);
 
+            JSONArray csu = new JSONArray();
+            for (int i = 0; i < 4; i++) csu.put(checkmateSkipUsed[i]);
+            o.put("checkmateSkipUsed", csu);
+
             JSONArray ep = new JSONArray();
             for (int i = 0; i < 4; i++) ep.put(enPassant[i] == null ? JSONObject.NULL : enPassant[i].toJson());
             o.put("enPassant", ep);
@@ -356,6 +361,12 @@ public final class CornerChessEngine {
             JSONArray ka = o.optJSONArray("kingAlive");
             if (ka != null && ka.length() == 4) {
                 for (int i = 0; i < 4; i++) kingAlive[i] = ka.optBoolean(i, true);
+            }
+            JSONArray csu = o.optJSONArray("checkmateSkipUsed");
+            if (csu != null && csu.length() == 4) {
+                for (int i = 0; i < 4; i++) checkmateSkipUsed[i] = csu.optBoolean(i, false);
+            } else {
+                checkmateSkipUsed = new boolean[]{false, false, false, false};
             }
             JSONArray ep = o.optJSONArray("enPassant");
             if (ep != null && ep.length() == 4) {
@@ -756,12 +767,13 @@ public final class CornerChessEngine {
         if (state.winnerTeam != null || state.drawReason != null) return;
         if (checkEndgameDraws(state)) return;
 
-        for (int attempts = 0; attempts < 4; attempts++) {
+        for (int attempts = 0; attempts < 8; attempts++) {
             state.turn = (state.turn + 1) % 4;
             state.enPassant[state.turn] = null;
 
             int pieceCount = countPlayerPieces(state.board, state.turn);
             if (pieceCount == 0) {
+                state.checkmateSkipUsed[state.turn] = false;
                 state.logs.add(0, new LogEntry("\u23ED " + PLAYERS[state.turn].shortName + " has no pieces — turn skipped.", "#9ca3af"));
                 continue;
             }
@@ -771,23 +783,32 @@ public final class CornerChessEngine {
             boolean hasSafe = hasAnySafeMove(state, state.turn);
 
             if (!kingActive && !hasSafe) {
+                state.checkmateSkipUsed[state.turn] = false;
                 state.logs.add(0, new LogEntry("\u23ED " + PLAYERS[state.turn].shortName + " (King toppled) has no legal moves — turn skipped.", "#9ca3af"));
                 continue;
             }
 
             if (kingActive && !inCheck && !hasSafe) {
+                state.checkmateSkipUsed[state.turn] = false;
                 state.drawReason = "Stalemate: " + PLAYERS[state.turn].name + " has no legal moves.";
                 state.logs.add(0, new LogEntry("\uD83E\uDD1D DRAW — " + state.drawReason, "#facc15"));
                 return;
             }
 
-            if (inCheck && !hasSafe) {
+            if (kingActive && inCheck && !hasSafe) {
+                if (!state.checkmateSkipUsed[state.turn]) {
+                    state.checkmateSkipUsed[state.turn] = true;
+                    state.logs.add(0, new LogEntry("\u2744\uFE0F " + PLAYERS[state.turn].shortName + " is in checkmate — turn frozen (1-turn skip)!", "#ef4444"));
+                    continue;
+                }
                 if (!hasAnyPseudoMove(state, state.turn)) {
                     state.logs.add(0, new LogEntry("\u23ED " + PLAYERS[state.turn].shortName + " is in inescapable check with 0 moves — turn skipped.", "#ef4444"));
                     continue;
                 }
+                return;
             }
 
+            state.checkmateSkipUsed[state.turn] = false;
             return;
         }
 
@@ -894,6 +915,7 @@ public final class CornerChessEngine {
 
         if (target != null && "K".equals(target.type)) {
             state.kingAlive[target.player] = false;
+            state.checkmateSkipUsed[target.player] = false;
             state.logs.add(0, new LogEntry(
                 "\uD83D\uDC51 " + PLAYERS[target.player].shortName + "'s King TOPPLED! (Still active)",
                 "#ef4444"

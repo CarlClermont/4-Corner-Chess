@@ -221,7 +221,45 @@ function testEngine() {
   assert.strictEqual(promoGame.board[0][2].type, 'Q');
   assert.strictEqual(promoGame.turn, 1);
 
-  console.log('✓ Engine rules verified');
+  // 1-Turn Checkmate Freeze (Max 1 consecutive skip, then unfreeze)
+  var freezeGame = Engine.createInitialState();
+  for (var fr = 0; fr < 12; fr++) {
+    for (var fc = 0; fc < 12; fc++) freezeGame.board[fr][fc] = null;
+  }
+  freezeGame.board[11][0] = { type: 'K', player: 0, team: 0, hasMoved: false, lockedAxis: null };
+  freezeGame.board[1][4]  = { type: 'R', player: 0, team: 0, hasMoved: true,  lockedAxis: null };
+  freezeGame.board[3][3]  = { type: 'R', player: 0, team: 0, hasMoved: true,  lockedAxis: null };
+  freezeGame.board[0][0]  = { type: 'K', player: 1, team: 1, hasMoved: false, lockedAxis: null };
+  freezeGame.board[8][8]  = { type: 'N', player: 1, team: 1, hasMoved: true,  lockedAxis: null }; // has pseudo moves, cannot rescue (0,0)
+  freezeGame.board[0][11] = { type: 'K', player: 2, team: 0, hasMoved: false, lockedAxis: null };
+  freezeGame.board[11][11]= { type: 'K', player: 3, team: 1, hasMoved: false, lockedAxis: null };
+
+  // Blue delivers inescapable checkmate to Amber -> Amber is skipped ONCE and turn jumps to Teal (2)
+  assert.strictEqual(Engine.applyMove(freezeGame, 3, 3, 0, 3).ok, true);
+  assert.strictEqual(freezeGame.checkmateSkipUsed[1], true, 'Amber checkmate freeze flag must be set');
+  assert.strictEqual(freezeGame.turn, 2, 'Amber must be skipped on 1st checkmate turn -> Teal to move');
+
+  // Teal, Crimson, Blue do NOT capture Amber King (attempting freeze-farm)
+  assert.strictEqual(Engine.applyMove(freezeGame, 0, 11, 0, 10).ok, true);
+  assert.strictEqual(Engine.applyMove(freezeGame, 11, 11, 11, 10).ok, true);
+  assert.strictEqual(Engine.applyMove(freezeGame, 11, 0, 11, 1).ok, true);
+
+  // Amber MUST unfreeze on their next turn (not skipped a 2nd consecutive time!)
+  assert.strictEqual(freezeGame.turn, 1, 'Amber must unfreeze on 2nd consecutive checkmate turn');
+  assert.strictEqual(Engine.applyMove(freezeGame, 8, 8, 7, 10).ok, true, 'Unfrozen Amber can make a pseudo-legal move');
+
+  // Lift check -> checkmateSkipUsed resets when Amber gets a safe turn
+  assert.strictEqual(Engine.applyMove(freezeGame, 0, 10, 0, 11).ok, true);
+  assert.strictEqual(Engine.applyMove(freezeGame, 11, 10, 11, 11).ok, true);
+  assert.strictEqual(Engine.applyMove(freezeGame, 0, 3, 2, 3).ok, true);
+  assert.strictEqual(freezeGame.turn, 1);
+  assert.strictEqual(freezeGame.checkmateSkipUsed[1], false, 'checkmateSkipUsed resets once out of checkmate');
+
+  // Undo restores checkmateSkipUsed cleanly
+  assert.strictEqual(Engine.applyUndo(freezeGame, 'Tester').ok, true);
+  assert.strictEqual(freezeGame.checkmateSkipUsed[1], true, 'Undo must restore prior checkmateSkipUsed flag');
+
+  console.log('✓ Engine rules verified (including 1-turn checkmate freeze & anti-freeze-farm)');
 }
 
 function testQRCode() {
