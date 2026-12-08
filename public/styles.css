@@ -53,41 +53,36 @@ body {
 /* Top Bar */
 .top-bar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: flex-start;
+  gap: 10px;
   background: rgba(23, 26, 35, 0.96);
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 10px 12px;
+  padding: 9px 12px;
 }
 
 .brand {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 9px;
   min-width: 0;
 }
 
-.brand-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+.brand-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  flex-shrink: 0;
+  display: block;
 }
 
 .brand h1 {
   margin: 0;
-  font-size: 1rem;
+  font-size: 1.05rem;
   font-weight: 800;
   letter-spacing: -0.02em;
   color: #f9fafb;
-}
-
-.brand-sub {
-  font-size: 0.7rem;
-  color: var(--muted);
 }
 
 .room-chip {
@@ -957,16 +952,16 @@ body {
   color: #e5e7eb;
 }
 
-/* Collapsible Rules */
-details.rules-box {
+/* Collapsible Dropdown Panels */
+details.collapsible-box {
   background: rgba(23, 26, 35, 0.96);
   border: 1px solid var(--border);
   border-radius: 14px;
   overflow: hidden;
 }
 
-details.rules-box summary {
-  padding: 12px 14px;
+details.collapsible-box summary {
+  padding: 11px 13px;
   font-size: 0.78rem;
   font-weight: 800;
   text-transform: uppercase;
@@ -977,25 +972,55 @@ details.rules-box summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
 }
 
-details.rules-box summary::-webkit-details-marker {
+details.collapsible-box summary::-webkit-details-marker {
   display: none;
 }
 
-details.rules-box summary::after {
+details.collapsible-box summary::after {
   content: "▾";
   font-size: 1rem;
   color: var(--muted);
+  flex-shrink: 0;
 }
 
-details.rules-box[open] summary::after {
+details.collapsible-box[open] summary::after {
   content: "▴";
 }
 
-.rules-body {
-  padding: 10px 14px 14px 14px;
+.summary-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.summary-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-transform: none;
+  letter-spacing: normal;
+  flex-wrap: wrap;
+}
+
+.collapsible-body {
+  padding: 10px 12px 12px 12px;
   border-top: 1px solid rgba(50, 56, 76, 0.7);
+}
+
+.menu-actions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.menu-actions-bar .btn {
+  flex: 1 1 auto;
+}
+
+.rules-body {
   font-size: 0.77rem;
   color: var(--muted);
   display: flex;

@@ -809,7 +809,6 @@
 
     el.chessBoard.innerHTML = '';
     el.chessBoard.appendChild(frag);
-    el.viewOrientLabel.textContent = 'View: ' + PLAYERS[app.viewRotation].short + ' Corner Bottom-Left';
     el.autoOrientBtn.textContent = 'Auto-Orient: ' + (app.autoOrient ? 'On' : 'Off');
     renderStatus(checkInfo.alerts);
   }
@@ -1120,7 +1119,6 @@
       turnText: document.getElementById('turnText'),
       alertBadges: document.getElementById('alertBadges'),
       chessBoard: document.getElementById('chessBoard'),
-      viewOrientLabel: document.getElementById('viewOrientLabel'),
       autoOrientBtn: document.getElementById('autoOrientBtn'),
       rotateBoardBtn: document.getElementById('rotateBoardBtn'),
 
