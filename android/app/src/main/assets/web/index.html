@@ -86,76 +86,95 @@
           <button id="reconnectRoomBtn" class="btn btn-sm btn-primary" type="button">Reconnect</button>
         </div>
 
-        <div id="statusBanner" class="status-banner" aria-live="polite">
-          <div class="turn-pill">
-            <span id="turnDot" class="turn-dot"></span>
-            <span id="turnText">P1 Blue (Team A) to move</span>
-          </div>
-          <div id="alertBadges" class="alert-badges"></div>
+        <div id="matchNoticeBar" class="match-notice hidden" aria-live="polite">
+          <span id="matchNoticeText" class="match-notice-text"></span>
+          <div id="matchNoticeBadges" class="alert-badges"></div>
         </div>
+
+        <div id="boardTopCorners" class="board-corner-strip" aria-label="Top corner players"></div>
 
         <div class="board-frame">
           <div id="chessBoard" class="chess-board" role="grid" aria-label="12 by 12 Four-Player Chess Board"></div>
         </div>
+
+        <div id="boardBottomCorners" class="board-corner-strip" aria-label="Bottom corner players"></div>
       </section>
 
-      <!-- Sidebar Column -->
+      <!-- Sidebar Column (Unified Tabbed Panel: Room | Moves | Board | Rules) -->
       <aside class="sidebar-column">
-        <!-- Players, Seats & Room Menu (Default Open) -->
-        <details class="collapsible-box" open>
-          <summary>
-            <span class="summary-title">Players &amp; Seats</span>
-            <span class="summary-meta">
-              <span id="roomChip" class="room-chip hidden">
-                <span id="connDot" class="conn-dot"></span>
-                <span id="roomChipText">ROOM</span>
+        <div class="sidebar-tabs-card">
+          <div class="sidebar-tabs-bar" role="tablist" aria-label="Game panels">
+            <button type="button" class="sidebar-tab active" data-tab="room" role="tab" aria-selected="true">Room</button>
+            <button type="button" class="sidebar-tab" data-tab="moves" role="tab" aria-selected="false">Moves <span id="movesCountBadge" class="tab-count hidden">0</span></button>
+            <button type="button" class="sidebar-tab" data-tab="board" role="tab" aria-selected="false">Board</button>
+            <button type="button" class="sidebar-tab" data-tab="rules" role="tab" aria-selected="false">Rules</button>
+          </div>
+
+          <!-- Room & Multiplayer Tab -->
+          <div id="tabPanelRoom" class="tab-panel active" role="tabpanel">
+            <div class="room-status-row">
+              <span class="room-status-label">Session</span>
+              <span class="summary-meta">
+                <span id="roomChip" class="room-chip hidden">
+                  <span id="connDot" class="conn-dot"></span>
+                  <span id="roomChipText">ROOM</span>
+                </span>
+                <span id="onlineCountBadge" class="progress-counter hidden">1 online</span>
               </span>
-              <span id="onlineCountBadge" class="progress-counter hidden">1 online</span>
-            </span>
-          </summary>
-          <div class="collapsible-body">
+            </div>
+
             <div class="menu-actions-bar">
               <button id="shareBtn" class="btn btn-sm btn-primary hidden" type="button">Share / QR</button>
               <button id="lobbyBtn" class="btn btn-sm hidden" type="button">Lobby</button>
-              <button id="undoBtn" class="btn btn-sm hidden" type="button" disabled>Undo</button>
-              <button id="resetBtn" class="btn btn-sm btn-danger hidden" type="button">Reset</button>
             </div>
 
-            <div class="menu-actions-bar">
-              <button id="rotateBoardBtn" class="btn btn-sm" type="button">Rotate ↻</button>
-              <button id="autoOrientBtn" class="btn btn-sm" type="button">Auto-Orient: Off</button>
-            </div>
-
-            <div id="playersGrid" class="players-grid"></div>
+            <div id="roomInfoBox" class="room-info-box"></div>
 
             <div id="identityRow" class="identity-row hidden">
               <input id="inGameNameInput" class="text-input" type="text" maxlength="24" placeholder="Your name" />
               <button id="saveNameBtn" class="btn btn-sm" type="button">Save Name</button>
             </div>
           </div>
-        </details>
 
-        <!-- Move History (Default Closed) -->
-        <details class="collapsible-box">
-          <summary><span class="summary-title">Move History</span></summary>
-          <div class="collapsible-body">
+          <!-- Moves Tab -->
+          <div id="tabPanelMoves" class="tab-panel" role="tabpanel">
+            <div class="menu-actions-bar">
+              <button id="undoBtn" class="btn btn-sm hidden" type="button" disabled>Undo</button>
+              <button id="resetBtn" class="btn btn-sm btn-danger hidden" type="button">Reset</button>
+            </div>
             <div id="historyList" class="history-list"></div>
           </div>
-        </details>
 
-        <!-- Collapsible Rules Reference (Default Closed) -->
-        <details class="collapsible-box">
-          <summary><span class="summary-title">Rules Reference</span></summary>
-          <div class="collapsible-body rules-body">
-            <p><strong>Teams &amp; Setup:</strong> Team A (Blue &amp; Teal) vs. Team B (Amber &amp; Crimson). Teammates start in opposite corners of the 12×12 board with a standard 16-piece army in their 4×4 corner (including one light-squared and one dark-squared Bishop). Teammates cannot capture each other.</p>
-            <p><strong>Center Void:</strong> The center 2×2 chasm (f6–g7) is impassable. No piece may land on or slide through it; Knights may leap over it.</p>
-            <p><strong>Pawns:</strong> Pawns move 1 square straight (or 2 on their first move) in either forward direction away from their home corner, and capture 1 square diagonally forward. Once a pawn enters or crosses either center band (rows 6–7 or columns f–g), it locks to that forward axis for the rest of the game. Pawns promote upon reaching either far edge of the board.</p>
-            <p><strong>En Passant:</strong> Moving a pawn 2 squares creates an En Passant target on its skipped square until that player's next turn, allowing either opponent to capture it. If any piece lands on the skipped square first, the target is cleared.</p>
-            <p><strong>Check &amp; Checkmate:</strong> You cannot move into check, and must escape check if able. If your turn begins in checkmate while your teammate's King is still safe, your turn is frozen once (1-turn skip); if still in checkmate on your following turn, you unfreeze and may play any move. If the 2nd player on a team is in checkmate (with their teammate's King already down or also in checkmate), the game ends immediately.</p>
-            <p><strong>Capturing Kings, Resigning &amp; Winning:</strong> If your King is captured, your remaining pieces stay in play. Win by capturing both enemy Kings, checkmating the 2nd enemy player, or by resignation. Resigning a seat while your teammate's King is still up hands control of your seat to your teammate (unless you control both seats, or their King is already down, which ends the game).</p>
-            <p><strong>Skipped Turns &amp; Draws:</strong> A player with no pieces—or a toppled-King player with no legal moves—is skipped. The game is a draw by <strong>Stalemate</strong> (a player with a live King is not in check and has no legal moves), <strong>Insufficient Mating Material</strong> (no Pawns, Queens, or Rooks remain and each team has at most 1 Knight or Bishop), or <strong>Threefold Repetition</strong> (the exact same board position occurs 3 times).</p>
+          <!-- Board & Piece Style Tab -->
+          <div id="tabPanelBoard" class="tab-panel" role="tabpanel">
+            <div class="board-section-block">
+              <div class="section-micro-label">Orientation</div>
+              <div class="menu-actions-bar" style="margin-bottom:0;">
+                <button id="rotateBoardBtn" class="btn btn-sm" type="button">Rotate ↻</button>
+                <button id="autoOrientBtn" class="btn btn-sm" type="button">Auto-Orient: Off</button>
+              </div>
+            </div>
+
+            <div class="board-section-block">
+              <div class="section-micro-label">Piece Style</div>
+              <div id="pieceStyleList" class="piece-style-list" role="radiogroup" aria-label="Piece style"></div>
+            </div>
           </div>
-        </details>
+
+          <!-- Rules Tab (Timeless Reference) -->
+          <div id="tabPanelRules" class="tab-panel" role="tabpanel">
+            <div class="rules-body">
+              <p><strong>Teams &amp; Setup:</strong> Team A (Blue &amp; Teal) plays against Team B (Amber &amp; Crimson). Teammates start in opposite 4×4 corners of the 12×12 board, each with a full 16-piece army containing one light-squared and one dark-squared Bishop. Teammates cannot capture each other.</p>
+              <p><strong>Turn Order:</strong> Play proceeds clockwise around the board: P1 Blue, P2 Amber, P3 Teal, P4 Crimson.</p>
+              <p><strong>Center Void:</strong> The center 2×2 chasm (f6–g7) is impassable. Pieces cannot land on or slide through it; Knights can leap over it.</p>
+              <p><strong>Pawns:</strong> Pawns advance 1 square orthogonally (or 2 squares on their first move) in either forward direction away from their home corner, and capture 1 square diagonally forward. Upon entering or crossing either center band (rows 6–7 or files f–g), a pawn locks to that forward axis for the remainder of the game. Pawns promote on either far edge of the board.</p>
+              <p><strong>En Passant:</strong> A 2-square pawn advance creates an En Passant target on the skipped square until that player's next turn, allowing either opponent to capture it. If any piece occupies the skipped square first, the target clears.</p>
+              <p><strong>Check &amp; Checkmate:</strong> Players cannot move into check and must escape check when able. If a player's turn begins in checkmate while their teammate's King remains alive and not in checkmate, that player's turn freezes once (a 1-turn skip); if still in checkmate on their following turn, they unfreeze and may play any move. If the second player on a team is in checkmate while their teammate's King is captured or also in checkmate, the opposing team wins immediately.</p>
+              <p><strong>Capturing Kings, Resigning &amp; Winning:</strong> When a player's King is captured, their remaining pieces stay in play. A team wins by capturing both opposing Kings, checkmating the second opposing player, or by opponent resignation. Resigning a seat while a teammate's King is alive transfers control of that seat to the teammate in multiplayer rooms (unless one player controls both seats, or the teammate's King is already captured, which ends the match).</p>
+              <p><strong>Skipped Turns &amp; Draws:</strong> A player with no pieces—or a player whose King is captured and who has no legal moves—is skipped. The match ends in a draw by <strong>Stalemate</strong> (a player with a live King is not in check and has no legal moves), <strong>Insufficient Mating Material</strong> (no Pawns, Queens, or Rooks remain and each team has at most one Knight or Bishop), or <strong>Threefold Repetition</strong> (the exact same board position occurs three times).</p>
+            </div>
+          </div>
+        </div>
       </aside>
     </main>
   </div>
