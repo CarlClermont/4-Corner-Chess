@@ -6,8 +6,11 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -196,6 +199,8 @@ public final class CornerChessEngine {
 
     public static final class PendingPromo {
         public int r, c, player;
+        public boolean[] prevEnemyCheck = new boolean[4];
+        public boolean[] prevEnemyMate = new boolean[4];
 
         public PendingPromo(int r, int c, int player) {
             this.r = r;
@@ -277,14 +282,18 @@ public final class CornerChessEngine {
         };
         public LastMove lastMove = null;
         public Integer winnerTeam = null;
+        public String winReason = null;
         public String drawReason = null;
-        public int noProgressTurns = 0;
+        public Map<String, Integer> positionCounts = new HashMap<>();
         public List<String> history = new ArrayList<>();
         public List<LogEntry> logs = new ArrayList<>();
         public PendingPromo pendingPromo = null;
 
         public JSONObject toPublicJson() throws JSONException {
-            JSONObject o = toCoreJson(60);
+            JSONObject o = toCoreJson(60, false);
+            String curKey = getPositionKey(this);
+            Integer rc = positionCounts.get(curKey);
+            o.put("repetitionCount", rc == null ? 1 : rc);
             o.put("pendingPromo", pendingPromo == null ? JSONObject.NULL : pendingPromo.toJson());
             o.put("canUndo", !history.isEmpty() && pendingPromo == null);
             o.put("historyLength", history.size());
@@ -292,7 +301,7 @@ public final class CornerChessEngine {
         }
 
         public JSONObject toFullJson() throws JSONException {
-            JSONObject o = toCoreJson(Integer.MAX_VALUE);
+            JSONObject o = toCoreJson(Integer.MAX_VALUE, true);
             o.put("pendingPromo", pendingPromo == null ? JSONObject.NULL : pendingPromo.toJson());
             JSONArray histArr = new JSONArray();
             for (String snap : history) histArr.put(snap);
@@ -300,7 +309,7 @@ public final class CornerChessEngine {
             return o;
         }
 
-        private JSONObject toCoreJson(int maxLogs) throws JSONException {
+        private JSONObject toCoreJson(int maxLogs, boolean includePositionCounts) throws JSONException {
             JSONObject o = new JSONObject();
             JSONArray boardArr = new JSONArray();
             for (int r = 0; r < BOARD_SIZE; r++) {
@@ -335,8 +344,16 @@ public final class CornerChessEngine {
 
             o.put("lastMove", lastMove == null ? JSONObject.NULL : lastMove.toJson());
             o.put("winnerTeam", winnerTeam == null ? JSONObject.NULL : winnerTeam);
+            o.put("winReason", winReason == null ? JSONObject.NULL : winReason);
             o.put("drawReason", drawReason == null ? JSONObject.NULL : drawReason);
-            o.put("noProgressTurns", noProgressTurns);
+
+            if (includePositionCounts) {
+                JSONObject pcObj = new JSONObject();
+                for (Map.Entry<String, Integer> entry : positionCounts.entrySet()) {
+                    pcObj.put(entry.getKey(), entry.getValue());
+                }
+                o.put("positionCounts", pcObj);
+            }
 
             JSONArray logsArr = new JSONArray();
             int limit = Math.min(logs.size(), maxLogs);
@@ -346,7 +363,7 @@ public final class CornerChessEngine {
         }
 
         public String snapshotJson() throws JSONException {
-            return toCoreJson(Integer.MAX_VALUE).toString();
+            return toCoreJson(Integer.MAX_VALUE, true).toString();
         }
 
         public void applyCoreJson(JSONObject o) throws JSONException {
@@ -386,8 +403,18 @@ public final class CornerChessEngine {
             }
             lastMove = o.isNull("lastMove") ? null : LastMove.fromJson(o.optJSONObject("lastMove"));
             winnerTeam = o.isNull("winnerTeam") ? null : o.optInt("winnerTeam");
+            winReason = o.isNull("winReason") ? null : o.optString("winReason", null);
             drawReason = o.isNull("drawReason") ? null : o.optString("drawReason", null);
-            noProgressTurns = o.optInt("noProgressTurns", 0);
+
+            positionCounts = new HashMap<>();
+            JSONObject pcObj = o.optJSONObject("positionCounts");
+            if (pcObj != null) {
+                Iterator<String> keys = pcObj.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    positionCounts.put(k, pcObj.optInt(k, 1));
+                }
+            }
 
             logs = new ArrayList<>();
             JSONArray logsArr = o.optJSONArray("logs");
@@ -446,8 +473,55 @@ public final class CornerChessEngine {
                 st.board[pos[0]][pos[1]] = new Piece(BASE_TYPES[i], p, PLAYERS[p].team, false, null);
             }
         }
-        st.logs.add(new LogEntry("Game started. P1 Blue (Team A) to move.", PLAYERS[0].color));
+        recordPosition(st);
         return st;
+    }
+
+    public static String getPositionKey(GameState state) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(state.turn).append('|');
+        for (int i = 0; i < 4; i++) sb.append(state.kingAlive[i] ? '1' : '0');
+        sb.append('|');
+        for (int i = 0; i < 4; i++) sb.append(state.checkmateSkipUsed[i] ? '1' : '0');
+        sb.append('|');
+        for (int e = 0; e < 4; e++) {
+            if (e > 0) sb.append(';');
+            EnPassant ep = state.enPassant[e];
+            if (ep == null) {
+                sb.append('-');
+            } else {
+                sb.append(ep.skipR).append(',').append(ep.skipC).append(',')
+                  .append(ep.pawnR).append(',').append(ep.pawnC);
+            }
+        }
+        sb.append('|');
+        for (int r = 0; r < BOARD_SIZE; r++) {
+            if (r > 0) sb.append('/');
+            int empty = 0;
+            for (int c = 0; c < BOARD_SIZE; c++) {
+                Piece p = state.board[r][c];
+                if (p == null) {
+                    empty++;
+                } else {
+                    if (empty > 0) {
+                        sb.append(empty);
+                        empty = 0;
+                    }
+                    sb.append(p.type).append(p.player);
+                    if (p.lockedAxis != null) sb.append(p.lockedAxis);
+                }
+            }
+            if (empty > 0) sb.append(empty);
+        }
+        return sb.toString();
+    }
+
+    private static int recordPosition(GameState state) {
+        String key = getPositionKey(state);
+        Integer prev = state.positionCounts.get(key);
+        int next = (prev == null ? 0 : prev) + 1;
+        state.positionCounts.put(key, next);
+        return next;
     }
 
     private static void updatePawnLockedAxis(Piece piece, int r, int c) {
@@ -747,34 +821,85 @@ public final class CornerChessEngine {
         return new ArrayList<>();
     }
 
+    private static boolean isPlayerInCheckmate(GameState state, int playerIndex) {
+        return state.kingAlive[playerIndex]
+            && isKingInCheck(state, playerIndex)
+            && !hasAnySafeMove(state, playerIndex);
+    }
+
+    private static boolean isTeamDefeatedByCheckmate(GameState state, int team) {
+        int p1 = (team == 0) ? 0 : 1;
+        int p2 = p1 + 2;
+        boolean p1Out = !state.kingAlive[p1] || isPlayerInCheckmate(state, p1);
+        boolean p2Out = !state.kingAlive[p2] || isPlayerInCheckmate(state, p2);
+        return p1Out && p2Out;
+    }
+
     private static boolean checkEndgameDraws(GameState state) {
         if (state.winnerTeam != null || state.drawReason != null) return true;
 
         if (isInsufficientMatingMaterial(state.board)) {
             state.drawReason = "Insufficient Mating Material: neither team can force a King topple.";
-            state.logs.add(0, new LogEntry("\uD83E\uDD1D DRAW — " + state.drawReason, "#facc15"));
-            return true;
-        }
-        if (state.noProgressTurns >= 200) {
-            state.drawReason = "50-Round No-Progress Rule: 200 consecutive turns without a pawn move or capture.";
-            state.logs.add(0, new LogEntry("\uD83E\uDD1D DRAW — " + state.drawReason, "#facc15"));
             return true;
         }
         return false;
     }
 
-    private static void advanceTurn(GameState state) {
-        if (state.winnerTeam != null || state.drawReason != null) return;
-        if (checkEndgameDraws(state)) return;
+    private static void captureEnemyCheckSnapshot(GameState state, int moverTeam, boolean[] outCheck, boolean[] outMate) {
+        for (int p = 0; p < 4; p++) {
+            if (PLAYERS[p].team == moverTeam) continue;
+            boolean inCheck = isKingInCheck(state, p);
+            boolean inMate = inCheck && !hasAnySafeMove(state, p);
+            outCheck[p] = inCheck;
+            outMate[p] = inMate;
+        }
+    }
+
+    private static void annotateMoveCheckStatus(GameState state, int moverTeam, boolean[] prevCheck, boolean[] prevMate, boolean endedByCheckmate) {
+        if (state.logs.isEmpty()) return;
+        boolean newlyMated = false;
+        boolean newlyChecked = false;
+        for (int p = 0; p < 4; p++) {
+            if (PLAYERS[p].team == moverTeam || !state.kingAlive[p]) continue;
+            boolean inCheck = isKingInCheck(state, p);
+            if (!inCheck) continue;
+            boolean inMate = !hasAnySafeMove(state, p);
+            boolean wasCheck = prevCheck != null && prevCheck[p];
+            boolean wasMate = prevMate != null && prevMate[p];
+            if (inMate && (!wasMate || endedByCheckmate)) {
+                newlyMated = true;
+            } else if (!wasCheck) {
+                newlyChecked = true;
+            }
+        }
+        if (newlyMated || endedByCheckmate) {
+            state.logs.get(0).text += " (Checkmate)";
+        } else if (newlyChecked) {
+            state.logs.get(0).text += " (Check)";
+        }
+    }
+
+    private static boolean advanceTurn(GameState state, int moverTeam) {
+        if (state.winnerTeam != null || state.drawReason != null) return false;
+        if (checkEndgameDraws(state)) return false;
 
         for (int attempts = 0; attempts < 8; attempts++) {
             state.turn = (state.turn + 1) % 4;
             state.enPassant[state.turn] = null;
 
+            if (moverTeam >= 0 && PLAYERS[state.turn].team == moverTeam) {
+                int oppTeam = 1 - moverTeam;
+                if (isTeamDefeatedByCheckmate(state, oppTeam)) {
+                    state.winnerTeam = moverTeam;
+                    String oppTeamName = (oppTeam == 0) ? "Team A" : "Team B";
+                    state.winReason = "Checkmate! " + oppTeamName + " has no remaining unmated Kings.";
+                    return true;
+                }
+            }
+
             int pieceCount = countPlayerPieces(state.board, state.turn);
             if (pieceCount == 0) {
                 state.checkmateSkipUsed[state.turn] = false;
-                state.logs.add(0, new LogEntry("\u23ED " + PLAYERS[state.turn].shortName + " has no pieces — turn skipped.", "#9ca3af"));
                 continue;
             }
 
@@ -784,36 +909,58 @@ public final class CornerChessEngine {
 
             if (!kingActive && !hasSafe) {
                 state.checkmateSkipUsed[state.turn] = false;
-                state.logs.add(0, new LogEntry("\u23ED " + PLAYERS[state.turn].shortName + " (King toppled) has no legal moves — turn skipped.", "#9ca3af"));
                 continue;
             }
 
             if (kingActive && !inCheck && !hasSafe) {
                 state.checkmateSkipUsed[state.turn] = false;
                 state.drawReason = "Stalemate: " + PLAYERS[state.turn].name + " has no legal moves.";
-                state.logs.add(0, new LogEntry("\uD83E\uDD1D DRAW — " + state.drawReason, "#facc15"));
-                return;
+                return false;
             }
 
             if (kingActive && inCheck && !hasSafe) {
+                int mate = (state.turn + 2) % 4;
+                if (!state.kingAlive[mate] || isPlayerInCheckmate(state, mate)) {
+                    state.winnerTeam = 1 - PLAYERS[state.turn].team;
+                    if (!state.kingAlive[mate]) {
+                        state.winReason = "Checkmate! " + PLAYERS[state.turn].shortName + " is in checkmate and " + PLAYERS[mate].shortName + "'s King is already down.";
+                    } else {
+                        state.winReason = "Checkmate! Both " + PLAYERS[state.turn].teamName + " Kings are in checkmate.";
+                    }
+                    return true;
+                }
+
                 if (!state.checkmateSkipUsed[state.turn]) {
                     state.checkmateSkipUsed[state.turn] = true;
-                    state.logs.add(0, new LogEntry("\u2744\uFE0F " + PLAYERS[state.turn].shortName + " is in checkmate — turn frozen (1-turn skip)!", "#ef4444"));
                     continue;
                 }
                 if (!hasAnyPseudoMove(state, state.turn)) {
-                    state.logs.add(0, new LogEntry("\u23ED " + PLAYERS[state.turn].shortName + " is in inescapable check with 0 moves — turn skipped.", "#ef4444"));
                     continue;
                 }
-                return;
+                return false;
             }
 
             state.checkmateSkipUsed[state.turn] = false;
-            return;
+            return false;
         }
 
         state.drawReason = "No players have remaining playable moves.";
-        state.logs.add(0, new LogEntry("\uD83E\uDD1D DRAW — " + state.drawReason, "#facc15"));
+        return false;
+    }
+
+    private static void finishTurnAndCheckRepetition(GameState state, int moverTeam, boolean[] prevCheck, boolean[] prevMate, boolean isIrreversible) {
+        if (isIrreversible) {
+            state.positionCounts.clear();
+        }
+        boolean endedByCheckmate = advanceTurn(state, moverTeam);
+        annotateMoveCheckStatus(state, moverTeam, prevCheck, prevMate, endedByCheckmate);
+        if (state.winnerTeam != null || state.drawReason != null) {
+            return;
+        }
+        int repCount = recordPosition(state);
+        if (repCount >= 3) {
+            state.drawReason = "Threefold Repetition: the same board position occurred 3 times.";
+        }
     }
 
     public static ActionResult applyMove(GameState state, int fr, int fc, int tr, int tc) {
@@ -849,6 +996,10 @@ public final class CornerChessEngine {
         } catch (JSONException e) {
             return ActionResult.fail("Snapshot error.");
         }
+
+        boolean[] prevCheck = new boolean[4];
+        boolean[] prevMate = new boolean[4];
+        captureEnemyCheckSnapshot(state, piece.team, prevCheck, prevMate);
 
         Piece target = state.board[tr][tc];
         PlayerInfo pInfo = PLAYERS[piece.player];
@@ -901,12 +1052,6 @@ public final class CornerChessEngine {
             ));
         }
 
-        if (isPawnMove || isCapture) {
-            state.noProgressTurns = 0;
-        } else {
-            state.noProgressTurns++;
-        }
-
         if ("P".equals(piece.type) && (Math.abs(tr - fr) == 2 || Math.abs(tc - fc) == 2)) {
             state.enPassant[piece.player] = new EnPassant(
                 (fr + tr) / 2, (fc + tc) / 2, tr, tc, piece.player, piece.team
@@ -916,10 +1061,6 @@ public final class CornerChessEngine {
         if (target != null && "K".equals(target.type)) {
             state.kingAlive[target.player] = false;
             state.checkmateSkipUsed[target.player] = false;
-            state.logs.add(0, new LogEntry(
-                "\uD83D\uDC51 " + PLAYERS[target.player].shortName + "'s King TOPPLED! (Still active)",
-                "#ef4444"
-            ));
             int enemyTeam = target.team;
             boolean enemyAlive = false;
             for (int p = 0; p < 4; p++) {
@@ -929,20 +1070,25 @@ public final class CornerChessEngine {
             }
             if (!enemyAlive) {
                 state.winnerTeam = piece.team;
+                state.winReason = "Both opposing Kings have been toppled.";
                 return ActionResult.success();
             }
         }
 
         if ("P".equals(piece.type) && (tr == pInfo.promoRow || tc == pInfo.promoCol)) {
-            state.pendingPromo = new PendingPromo(tr, tc, piece.player);
+            PendingPromo promo = new PendingPromo(tr, tc, piece.player);
+            promo.prevEnemyCheck = prevCheck;
+            promo.prevEnemyMate = prevMate;
+            state.pendingPromo = promo;
             return ActionResult.success();
         }
 
         if (checkEndgameDraws(state)) {
+            annotateMoveCheckStatus(state, piece.team, prevCheck, prevMate, false);
             return ActionResult.success();
         }
 
-        advanceTurn(state);
+        finishTurnAndCheckRepetition(state, piece.team, prevCheck, prevMate, isPawnMove || isCapture);
         return ActionResult.success();
     }
 
@@ -957,33 +1103,60 @@ public final class CornerChessEngine {
         int r = state.pendingPromo.r;
         int c = state.pendingPromo.c;
         int player = state.pendingPromo.player;
+        boolean[] prevCheck = state.pendingPromo.prevEnemyCheck;
+        boolean[] prevMate = state.pendingPromo.prevEnemyMate;
         if (state.board[r][c] != null) {
             state.board[r][c].type = newType;
             state.board[r][c].lockedAxis = null;
-            state.logs.add(0, new LogEntry(
-                "\u2728 " + PLAYERS[player].shortName + " promoted Pawn to " + newType + " at " + coordName(r, c),
-                PLAYERS[player].color
-            ));
+            if (!state.logs.isEmpty()) {
+                state.logs.get(0).text += " =" + newType;
+            } else {
+                state.logs.add(0, new LogEntry(
+                    PLAYERS[player].shortName + ": " + coordName(r, c) + " =" + newType,
+                    PLAYERS[player].color
+                ));
+            }
         }
         state.pendingPromo = null;
 
+        int moverTeam = PLAYERS[player].team;
         if (checkEndgameDraws(state)) {
+            annotateMoveCheckStatus(state, moverTeam, prevCheck, prevMate, false);
             return ActionResult.success();
         }
-        advanceTurn(state);
+        finishTurnAndCheckRepetition(state, moverTeam, prevCheck, prevMate, true);
         return ActionResult.success();
     }
 
-    public static ActionResult applyUndo(GameState state, String actorLabel) {
+    public static ActionResult applyResign(GameState state, int playerIndex) {
+        if (state.winnerTeam != null || state.drawReason != null) {
+            return ActionResult.fail("Game has already ended.");
+        }
+        if (playerIndex < 0 || playerIndex > 3) {
+            return ActionResult.fail("Invalid player index.");
+        }
+
+        try {
+            state.history.add(state.snapshotJson());
+        } catch (JSONException e) {
+            return ActionResult.fail("Snapshot error.");
+        }
+
+        state.pendingPromo = null;
+        PlayerInfo pInfo = PLAYERS[playerIndex];
+        state.winnerTeam = 1 - pInfo.team;
+        state.winReason = pInfo.shortName + " resigned.";
+        state.logs.add(0, new LogEntry(pInfo.shortName + ": Resigned", pInfo.color));
+        return ActionResult.success();
+    }
+
+    public static ActionResult applyUndo(GameState state) {
         if (state.history.isEmpty() || state.pendingPromo != null) {
             return ActionResult.fail("Cannot undo right now.");
         }
         String snapStr = state.history.remove(state.history.size() - 1);
         try {
             state.applyCoreJson(new JSONObject(snapStr));
-            if (actorLabel != null && !actorLabel.isEmpty()) {
-                state.logs.add(0, new LogEntry("\u21A9 " + actorLabel + " undid the last move.", "#9ca3af"));
-            }
             return ActionResult.success();
         } catch (JSONException e) {
             return ActionResult.fail("Could not restore previous move.");

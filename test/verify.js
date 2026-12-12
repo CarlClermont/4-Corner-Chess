@@ -168,15 +168,20 @@ function testEngine() {
     assert(kingCell && kingCell.type === 'K' && kingCell.player === k);
   }
 
+  assert.strictEqual(st.logs.length, 0, 'Initial move history must be empty (no fluff)');
+
   var res1 = Engine.applyMove(st, 8, 0, 6, 0);
   assert.strictEqual(res1.ok, true);
   assert.strictEqual(st.board[6][0].lockedAxis, 'v');
   assert(st.enPassant[0] && st.enPassant[0].skipR === 7 && st.enPassant[0].skipC === 0);
   assert.strictEqual(st.turn, 1);
+  assert.strictEqual(st.logs.length, 1);
+  assert.strictEqual(st.logs[0].text, 'Blue: P a4 → a6');
 
   assert.strictEqual(Engine.applyMove(st, 8, 1, 7, 1).ok, false);
-  assert.strictEqual(Engine.applyUndo(st, 'Tester').ok, true);
+  assert.strictEqual(Engine.applyUndo(st).ok, true);
   assert.strictEqual(st.turn, 0);
+  assert.strictEqual(st.logs.length, 0, 'Undo must restore logs cleanly without fluff entry');
   assert(st.board[8][0] && st.board[8][0].type === 'P' && st.board[6][0] === null);
 
   // King Toppling + Victory
@@ -220,6 +225,7 @@ function testEngine() {
   assert.strictEqual(Engine.applyPromotion(promoGame, 'Q').ok, true);
   assert.strictEqual(promoGame.board[0][2].type, 'Q');
   assert.strictEqual(promoGame.turn, 1);
+  assert.strictEqual(promoGame.logs[0].text, 'Blue: P c11 → c12 =Q (Check)', 'Promotion appends =Q and Check without emoticons/fluff');
 
   // 1-Turn Checkmate Freeze (Max 1 consecutive skip, then unfreeze)
   var freezeGame = Engine.createInitialState();
@@ -238,9 +244,16 @@ function testEngine() {
   assert.strictEqual(Engine.applyMove(freezeGame, 3, 3, 0, 3).ok, true);
   assert.strictEqual(freezeGame.checkmateSkipUsed[1], true, 'Amber checkmate freeze flag must be set');
   assert.strictEqual(freezeGame.turn, 2, 'Amber must be skipped on 1st checkmate turn -> Teal to move');
+  assert.strictEqual(freezeGame.logs[0].text, 'Blue: R d9 → d12 (Checkmate)', 'Checkmate move annotated cleanly with no freeze fluff');
+
+  // Check alerts must NEVER show TEAMMATE RESCUE (only CHECK or CHECKMATE!)
+  var alertsCheck = Engine.getCheckAlerts(freezeGame);
+  assert(alertsCheck.alerts.length === 1 && alertsCheck.alerts[0].text === 'Amber: CHECKMATE!' && alertsCheck.alerts[0].cls === 'badge-mate',
+    'Alerts must show CHECKMATE! without ally save text');
 
   // Teal, Crimson, Blue do NOT capture Amber King (attempting freeze-farm)
   assert.strictEqual(Engine.applyMove(freezeGame, 0, 11, 0, 10).ok, true);
+  assert.strictEqual(freezeGame.logs[0].text, 'Teal: K l12 → k12', 'Unrelated move must not repeat (Checkmate)');
   assert.strictEqual(Engine.applyMove(freezeGame, 11, 11, 11, 10).ok, true);
   assert.strictEqual(Engine.applyMove(freezeGame, 11, 0, 11, 1).ok, true);
 
@@ -256,10 +269,102 @@ function testEngine() {
   assert.strictEqual(freezeGame.checkmateSkipUsed[1], false, 'checkmateSkipUsed resets once out of checkmate');
 
   // Undo restores checkmateSkipUsed cleanly
-  assert.strictEqual(Engine.applyUndo(freezeGame, 'Tester').ok, true);
+  assert.strictEqual(Engine.applyUndo(freezeGame).ok, true);
   assert.strictEqual(freezeGame.checkmateSkipUsed[1], true, 'Undo must restore prior checkmateSkipUsed flag');
 
-  console.log('✓ Engine rules verified (including 1-turn checkmate freeze & anti-freeze-farm)');
+  // 2nd player in checkmate ends game immediately (Case A: 1st king already down, Teal checkmates Crimson)
+  var mate2a = Engine.createInitialState();
+  for (var m2r = 0; m2r < 12; m2r++) {
+    for (var m2c = 0; m2c < 12; m2c++) mate2a.board[m2r][m2c] = null;
+  }
+  mate2a.kingAlive = [true, false, true, true];
+  mate2a.turn = 2;
+  mate2a.board[11][0]  = { type: 'K', player: 0, team: 0, hasMoved: false, lockedAxis: null };
+  mate2a.board[0][11]  = { type: 'K', player: 2, team: 0, hasMoved: false, lockedAxis: null };
+  mate2a.board[10][8]  = { type: 'R', player: 2, team: 0, hasMoved: true,  lockedAxis: null };
+  mate2a.board[8][9]   = { type: 'R', player: 2, team: 0, hasMoved: true,  lockedAxis: null };
+  mate2a.board[11][11] = { type: 'K', player: 3, team: 1, hasMoved: false, lockedAxis: null };
+  assert.strictEqual(Engine.applyMove(mate2a, 8, 9, 11, 9).ok, true);
+  assert.strictEqual(mate2a.winnerTeam, 0, '2nd player in checkmate (with teammate king down) must end game immediately');
+  assert(mate2a.logs[0].text.indexOf('(Checkmate)') !== -1, 'Winning checkmate move logged with (Checkmate)');
+
+  // 2nd player in checkmate ends game immediately (Case B: 1st king down + 0 pieces, Blue checkmates Crimson directly)
+  var mate2b = Engine.createInitialState();
+  for (var b2r = 0; b2r < 12; b2r++) {
+    for (var b2c = 0; b2c < 12; b2c++) mate2b.board[b2r][b2c] = null;
+  }
+  mate2b.kingAlive = [true, false, true, true];
+  mate2b.turn = 0;
+  mate2b.board[11][0]  = { type: 'K', player: 0, team: 0, hasMoved: false, lockedAxis: null };
+  mate2b.board[0][11]  = { type: 'K', player: 2, team: 0, hasMoved: false, lockedAxis: null };
+  mate2b.board[10][8]  = { type: 'R', player: 0, team: 0, hasMoved: true,  lockedAxis: null };
+  mate2b.board[8][9]   = { type: 'R', player: 0, team: 0, hasMoved: true,  lockedAxis: null };
+  mate2b.board[11][11] = { type: 'K', player: 3, team: 1, hasMoved: false, lockedAxis: null };
+  assert.strictEqual(Engine.applyMove(mate2b, 8, 9, 11, 9).ok, true);
+  assert.strictEqual(mate2b.winnerTeam, 0, 'Checkmating last enemy king when toppled teammate has 0 pieces must end game immediately');
+
+  // 2nd player in checkmate ends game immediately (Case C: both enemy kings alive, both checkmated)
+  var mate2c = Engine.createInitialState();
+  for (var c2r = 0; c2r < 12; c2r++) {
+    for (var c2c = 0; c2c < 12; c2c++) mate2c.board[c2r][c2c] = null;
+  }
+  mate2c.board[11][0]  = { type: 'K', player: 0, team: 0, hasMoved: false, lockedAxis: null };
+  mate2c.board[1][4]   = { type: 'R', player: 0, team: 0, hasMoved: true,  lockedAxis: null };
+  mate2c.board[3][3]   = { type: 'R', player: 0, team: 0, hasMoved: true,  lockedAxis: null };
+  mate2c.board[0][0]   = { type: 'K', player: 1, team: 1, hasMoved: false, lockedAxis: null };
+  mate2c.board[0][11]  = { type: 'K', player: 2, team: 0, hasMoved: false, lockedAxis: null };
+  mate2c.board[10][8]  = { type: 'R', player: 2, team: 0, hasMoved: true,  lockedAxis: null };
+  mate2c.board[8][9]   = { type: 'R', player: 2, team: 0, hasMoved: true,  lockedAxis: null };
+  mate2c.board[11][11] = { type: 'K', player: 3, team: 1, hasMoved: false, lockedAxis: null };
+  // Blue checkmates Amber (1st) -> Amber freezes, Teal's turn
+  assert.strictEqual(Engine.applyMove(mate2c, 3, 3, 0, 3).ok, true);
+  assert.strictEqual(mate2c.winnerTeam, null, '1st enemy checkmate does not end game');
+  assert.strictEqual(mate2c.turn, 2);
+  // Teal checkmates Crimson (2nd) -> Game ends immediately!
+  assert.strictEqual(Engine.applyMove(mate2c, 8, 9, 11, 9).ok, true);
+  assert.strictEqual(mate2c.winnerTeam, 0, '2nd enemy king checkmated while 1st is in checkmate must end game immediately');
+
+  // Check alert with teammate acting before checked king: must show CHECK, never TEAMMATE RESCUE
+  var alertGame = Engine.createInitialState();
+  for (var ar = 0; ar < 12; ar++) {
+    for (var ac = 0; ac < 12; ac++) alertGame.board[ar][ac] = null;
+  }
+  alertGame.turn = 1; // Amber acts before Crimson (3)
+  alertGame.board[11][0]  = { type: 'K', player: 0, team: 0, hasMoved: false, lockedAxis: null };
+  alertGame.board[0][0]   = { type: 'K', player: 1, team: 1, hasMoved: false, lockedAxis: null };
+  alertGame.board[0][11]  = { type: 'K', player: 2, team: 0, hasMoved: false, lockedAxis: null };
+  alertGame.board[11][11] = { type: 'K', player: 3, team: 1, hasMoved: false, lockedAxis: null };
+  alertGame.board[11][8]  = { type: 'R', player: 0, team: 0, hasMoved: true,  lockedAxis: null };
+  alertGame.board[8][8]   = { type: 'R', player: 1, team: 1, hasMoved: true,  lockedAxis: null }; // Amber can capture rook at (11,8)
+  var alertRes = Engine.getCheckAlerts(alertGame);
+  assert.strictEqual(alertRes.alerts.length, 1);
+  assert.strictEqual(alertRes.alerts[0].text, 'Crimson: CHECK', 'Must show CHECK, never TEAMMATE RESCUE');
+  assert.strictEqual(alertRes.alerts[0].cls, 'badge-check');
+
+  // Threefold Repetition Draw (normal chess repeat loop)
+  var repGame = Engine.createInitialState();
+  // Cycle Knights out and back for all 4 players twice -> 3rd occurrence of initial position = Draw!
+  // Initial knights: P0 (9,1)->(7,0), P1 (1,2)->(0,4), P2 (2,10)->(4,11), P3 (10,9)->(11,7)
+  function playKnightCycle(g) {
+    assert.strictEqual(Engine.applyMove(g, 9, 1, 7, 0).ok, true);
+    assert.strictEqual(Engine.applyMove(g, 1, 2, 0, 4).ok, true);
+    assert.strictEqual(Engine.applyMove(g, 2, 10, 4, 11).ok, true);
+    assert.strictEqual(Engine.applyMove(g, 10, 9, 11, 7).ok, true);
+    assert.strictEqual(Engine.applyMove(g, 7, 0, 9, 1).ok, true);
+    assert.strictEqual(Engine.applyMove(g, 0, 4, 1, 2).ok, true);
+    assert.strictEqual(Engine.applyMove(g, 4, 11, 2, 10).ok, true);
+    assert.strictEqual(Engine.applyMove(g, 11, 7, 10, 9).ok, true);
+  }
+  playKnightCycle(repGame); // 2nd occurrence of initial position
+  assert.strictEqual(repGame.drawReason, null, '2nd occurrence must not draw yet');
+  assert.strictEqual(Engine.serializePublicState(repGame).repetitionCount, 2);
+  playKnightCycle(repGame); // 3rd occurrence of initial position -> DRAW!
+  assert(repGame.drawReason && repGame.drawReason.indexOf('Threefold Repetition') !== -1,
+    '3rd identical position must trigger Threefold Repetition draw');
+  assert.strictEqual(Engine.applyUndo(repGame).ok, true, 'Undo from repetition draw works');
+  assert.strictEqual(repGame.drawReason, null);
+
+  console.log('✓ Engine rules verified (checkmate-end, threefold repetition, pure logs, no ally-save alerts)');
 }
 
 function testQRCode() {
@@ -483,6 +588,46 @@ async function testServerSyncPersistenceAndTimeout() {
       });
       assert.strictEqual(aliceReset.status, 200, 'Host must be allowed to reset');
       assert.strictEqual(aliceReset.json.room.game.turn, 0);
+      assert.strictEqual(aliceReset.json.room.game.logs.length, 0, 'Reset must not add fluff log');
+
+      // Resign flow:
+      // 1. Bob cannot resign seat 0 (Alice's seat) -> 403
+      var badResign = await httpRequest(port3, 'POST', '/api/rooms/' + roomCode + '/action', {
+        clientId: 'bob_phone', name: 'Bob', type: 'resign', seat: 0
+      });
+      assert.strictEqual(badResign.status, 403, 'Cannot resign seat you do not control');
+
+      // 2. Charlie claims seat 2 (Teal, Alice's teammate). Both Team A kings are up.
+      //    Alice resigns seat 0 -> ownership transfers to Charlie, game continues!
+      var claimCharlie = await httpRequest(port3, 'POST', '/api/rooms/' + roomCode + '/action', {
+        clientId: 'charlie_phone', name: 'Charlie', type: 'claim_seat', seat: 2
+      });
+      assert.strictEqual(claimCharlie.status, 200);
+
+      var aliceResign = await httpRequest(port3, 'POST', '/api/rooms/' + roomCode + '/action', {
+        clientId: 'alice_phone', name: 'Alice', type: 'resign', seat: 0
+      });
+      assert.strictEqual(aliceResign.status, 200);
+      assert.strictEqual(aliceResign.json.outcome, 'transferred', 'Resigning with both kings up transfers ownership to teammate');
+      assert.strictEqual(aliceResign.json.transferredTo, 'Charlie');
+      assert.strictEqual(aliceResign.json.room.seats[0].clientId, 'charlie_phone');
+      assert.strictEqual(aliceResign.json.room.game.winnerTeam, null, 'Game continues after teammate handoff');
+
+      // 3. Now Charlie controls BOTH Team A seats (0 & 2). Charlie resigns seat 0 -> game ends (Team B wins)!
+      var charlieResign = await httpRequest(port3, 'POST', '/api/rooms/' + roomCode + '/action', {
+        clientId: 'charlie_phone', name: 'Charlie', type: 'resign', seat: 0
+      });
+      assert.strictEqual(charlieResign.status, 200);
+      assert.strictEqual(charlieResign.json.outcome, 'ended', 'Resigning when same user controls teammate ends game');
+      assert.strictEqual(charlieResign.json.room.game.winnerTeam, 1, 'Team B wins on Team A resignation');
+      assert.strictEqual(charlieResign.json.room.game.logs[0].text, 'Blue: Resigned');
+
+      // Host can undo resignation cleanly
+      var undoResign = await httpRequest(port3, 'POST', '/api/rooms/' + roomCode + '/action', {
+        clientId: 'alice_phone', name: 'Alice', type: 'undo'
+      });
+      assert.strictEqual(undoResign.status, 200);
+      assert.strictEqual(undoResign.json.room.game.winnerTeam, null);
 
       var delRes = await httpRequest(port3, 'DELETE', '/api/rooms/' + roomCode);
       assert.strictEqual(delRes.status, 200);

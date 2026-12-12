@@ -510,12 +510,6 @@ body {
   border: 1px solid #ef4444;
 }
 
-.badge-rescue {
-  background: rgba(56, 189, 248, 0.22);
-  color: #7dd3fc;
-  border: 1px solid rgba(56, 189, 248, 0.65);
-}
-
 .badge-draw {
   background: rgba(250, 204, 21, 0.22);
   color: #fde047;
@@ -867,6 +861,24 @@ body {
   min-height: 24px;
   border-radius: 6px;
   flex-shrink: 0;
+}
+
+.player-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+
+.resign-btn {
+  background: rgba(159, 18, 57, 0.28);
+  border-color: rgba(244, 63, 94, 0.55);
+  color: #fecdd3;
+}
+
+.resign-btn:hover:not(:disabled) {
+  background: #9f1239;
+  border-color: #e11d48;
+  color: #ffffff;
 }
 
 .toppled-badge {

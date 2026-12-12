@@ -128,7 +128,7 @@
       }
     }
 
-    return {
+    var initialState = {
       board: board,
       turn: 0,
       kingAlive: [true, true, true, true],
@@ -137,12 +137,80 @@
       captured: [[], [], [], []],
       lastMove: null,
       winnerTeam: null,
+      winReason: null,
       drawReason: null,
-      noProgressTurns: 0,
+      positionCounts: {},
       history: [],
-      logs: [{ text: 'Game started. P1 Blue (Team A) to move.', color: PLAYERS[0].color }],
+      logs: [],
       pendingPromo: null
     };
+    recordPosition(initialState);
+    return initialState;
+  }
+
+  function clonePositionCounts(counts) {
+    var copy = {};
+    if (!counts || typeof counts !== 'object') return copy;
+    var keys = Object.keys(counts);
+    for (var i = 0; i < keys.length; i++) {
+      copy[keys[i]] = counts[keys[i]];
+    }
+    return copy;
+  }
+
+  function getPositionKey(state) {
+    var parts = [String(state.turn)];
+    parts.push(
+      (state.kingAlive[0] ? '1' : '0') +
+      (state.kingAlive[1] ? '1' : '0') +
+      (state.kingAlive[2] ? '1' : '0') +
+      (state.kingAlive[3] ? '1' : '0')
+    );
+    var csu = state.checkmateSkipUsed || [false, false, false, false];
+    parts.push(
+      (csu[0] ? '1' : '0') +
+      (csu[1] ? '1' : '0') +
+      (csu[2] ? '1' : '0') +
+      (csu[3] ? '1' : '0')
+    );
+    var epParts = [];
+    for (var e = 0; e < 4; e++) {
+      var ep = state.enPassant && state.enPassant[e];
+      epParts.push(ep ? (ep.skipR + ',' + ep.skipC + ',' + ep.pawnR + ',' + ep.pawnC) : '-');
+    }
+    parts.push(epParts.join(';'));
+
+    var rows = [];
+    for (var r = 0; r < BOARD_SIZE; r++) {
+      var rowStr = '';
+      var empty = 0;
+      for (var c = 0; c < BOARD_SIZE; c++) {
+        var p = state.board[r][c];
+        if (!p) {
+          empty++;
+        } else {
+          if (empty > 0) {
+            rowStr += String(empty);
+            empty = 0;
+          }
+          rowStr += p.type + String(p.player) + (p.lockedAxis || '');
+        }
+      }
+      if (empty > 0) rowStr += String(empty);
+      rows.push(rowStr);
+    }
+    parts.push(rows.join('/'));
+    return parts.join('|');
+  }
+
+  function recordPosition(state) {
+    if (!state.positionCounts || typeof state.positionCounts !== 'object') {
+      state.positionCounts = {};
+    }
+    var key = getPositionKey(state);
+    var nextCount = (state.positionCounts[key] || 0) + 1;
+    state.positionCounts[key] = nextCount;
+    return nextCount;
   }
 
   function snapshotState(state) {
@@ -155,13 +223,16 @@
       captured: state.captured,
       lastMove: state.lastMove,
       winnerTeam: state.winnerTeam,
+      winReason: state.winReason || null,
       drawReason: state.drawReason,
-      noProgressTurns: state.noProgressTurns,
+      positionCounts: clonePositionCounts(state.positionCounts),
       logs: state.logs
     });
   }
 
   function serializePublicState(state) {
+    var curKey = getPositionKey(state);
+    var repCount = (state.positionCounts && state.positionCounts[curKey]) || 1;
     return {
       board: state.board,
       turn: state.turn,
@@ -171,8 +242,9 @@
       captured: state.captured,
       lastMove: state.lastMove,
       winnerTeam: state.winnerTeam,
+      winReason: state.winReason || null,
       drawReason: state.drawReason,
-      noProgressTurns: state.noProgressTurns,
+      repetitionCount: repCount,
       logs: state.logs.slice(0, 60),
       pendingPromo: state.pendingPromo,
       canUndo: state.history.length > 0 && !state.pendingPromo,
@@ -528,32 +600,20 @@
     return [];
   }
 
-  function canTeammateRescue(state, checkedPlayer, boardOverride) {
-    var b = boardOverride || state.board;
-    var mate = (checkedPlayer + 2) % 4;
-    var enemyTeam = 1 - PLAYERS[checkedPlayer].team;
-    for (var r = 0; r < BOARD_SIZE; r++) {
-      for (var c = 0; c < BOARD_SIZE; c++) {
-        var p = b[r][c];
-        if (p && p.player === mate) {
-          var moves = getMovesForPiece(state, r, c, b, state.enPassant);
-          for (var i = 0; i < moves.length; i++) {
-            var m = moves[i];
-            var sim = cloneBoard(b);
-            sim[m.r][m.c] = sim[r][c];
-            sim[r][c] = null;
-            if (m.enPassant) {
-              sim[m.epTargetR][m.epTargetC] = null;
-            }
-            var kPos = findKing(checkedPlayer, sim);
-            if (kPos && !isSquareAttackedByTeam(state, kPos.r, kPos.c, enemyTeam, sim)) {
-              return true;
-            }
-          }
-        }
-      }
-    }
-    return false;
+  function isPlayerInCheckmate(state, playerIndex) {
+    return Boolean(
+      state.kingAlive[playerIndex] &&
+      isKingInCheck(state, playerIndex, state.board) &&
+      !hasAnySafeMove(state, playerIndex, state.board, state.enPassant)
+    );
+  }
+
+  function isTeamDefeatedByCheckmate(state, team) {
+    var p1 = team === 0 ? 0 : 1;
+    var p2 = p1 + 2;
+    var p1Out = !state.kingAlive[p1] || isPlayerInCheckmate(state, p1);
+    var p2Out = !state.kingAlive[p2] || isPlayerInCheckmate(state, p2);
+    return p1Out && p2Out;
   }
 
   function getCheckAlerts(state) {
@@ -570,20 +630,9 @@
       var enemyTeam = 1 - PLAYERS[p].team;
       if (isSquareAttackedByTeam(state, kPos.r, kPos.c, enemyTeam, state.board)) {
         checkedKings[kPos.r + ',' + kPos.c] = true;
-        var mate = (p + 2) % 4;
-        var distToP = (p - state.turn + 4) % 4;
-        var distToMate = (mate - state.turn + 4) % 4;
-        var mateActsBefore = distToMate < distToP;
         var selfEscape = hasAnySafeMove(state, p, state.board, state.enPassant);
-
         if (!selfEscape) {
-          if (canTeammateRescue(state, p, state.board)) {
-            alerts.push({ text: PLAYERS[p].short + ': TEAMMATE RESCUE!', cls: 'badge-rescue' });
-          } else {
-            alerts.push({ text: PLAYERS[p].short + ': CHECKMATE!', cls: 'badge-mate' });
-          }
-        } else if (mateActsBefore) {
-          alerts.push({ text: PLAYERS[p].short + ': TEAMMATE RESCUE', cls: 'badge-rescue' });
+          alerts.push({ text: PLAYERS[p].short + ': CHECKMATE!', cls: 'badge-mate' });
         } else {
           alerts.push({ text: PLAYERS[p].short + ': CHECK', cls: 'badge-check' });
         }
@@ -597,28 +646,49 @@
 
     if (isInsufficientMatingMaterial(state.board)) {
       state.drawReason = 'Insufficient Mating Material: neither team can force a King topple.';
-      state.logs.unshift({
-        text: '🤝 DRAW — ' + state.drawReason,
-        color: '#facc15'
-      });
-      return true;
-    }
-
-    if (state.noProgressTurns >= 200) {
-      state.drawReason = '50-Round No-Progress Rule: 200 consecutive turns without a pawn move or capture.';
-      state.logs.unshift({
-        text: '🤝 DRAW — ' + state.drawReason,
-        color: '#facc15'
-      });
       return true;
     }
 
     return false;
   }
 
-  function advanceTurn(state) {
-    if (state.winnerTeam !== null || state.drawReason !== null) return;
-    if (checkEndgameDraws(state)) return;
+  function captureEnemyCheckSnapshot(state, moverTeam) {
+    var snap = {};
+    for (var p = 0; p < 4; p++) {
+      if (PLAYERS[p].team === moverTeam) continue;
+      var inCheck = isKingInCheck(state, p, state.board);
+      var inMate = inCheck && !hasAnySafeMove(state, p, state.board, state.enPassant);
+      snap[p] = { check: inCheck, mate: inMate };
+    }
+    return snap;
+  }
+
+  function annotateMoveCheckStatus(state, moverTeam, prevSnap, endedByCheckmate) {
+    if (!state.logs || state.logs.length === 0) return;
+    var newlyMated = false;
+    var newlyChecked = false;
+    for (var p = 0; p < 4; p++) {
+      if (PLAYERS[p].team === moverTeam || !state.kingAlive[p]) continue;
+      var inCheck = isKingInCheck(state, p, state.board);
+      if (!inCheck) continue;
+      var inMate = !hasAnySafeMove(state, p, state.board, state.enPassant);
+      var prev = prevSnap && prevSnap[p] ? prevSnap[p] : { check: false, mate: false };
+      if (inMate && (!prev.mate || endedByCheckmate)) {
+        newlyMated = true;
+      } else if (!prev.check) {
+        newlyChecked = true;
+      }
+    }
+    if (newlyMated || endedByCheckmate) {
+      state.logs[0].text += ' (Checkmate)';
+    } else if (newlyChecked) {
+      state.logs[0].text += ' (Check)';
+    }
+  }
+
+  function advanceTurn(state, moverTeam) {
+    if (state.winnerTeam !== null || state.drawReason !== null) return false;
+    if (checkEndgameDraws(state)) return false;
     if (!Array.isArray(state.checkmateSkipUsed) || state.checkmateSkipUsed.length !== 4) {
       state.checkmateSkipUsed = [false, false, false, false];
     }
@@ -627,13 +697,19 @@
       state.turn = (state.turn + 1) % 4;
       state.enPassant[state.turn] = null;
 
+      if (moverTeam !== undefined && PLAYERS[state.turn].team === moverTeam) {
+        var oppTeam = 1 - moverTeam;
+        if (isTeamDefeatedByCheckmate(state, oppTeam)) {
+          state.winnerTeam = moverTeam;
+          var oppTeamName = oppTeam === 0 ? 'Team A' : 'Team B';
+          state.winReason = 'Checkmate! ' + oppTeamName + ' has no remaining unmated Kings.';
+          return true;
+        }
+      }
+
       var pieceCount = countPlayerPieces(state, state.turn, state.board);
       if (pieceCount === 0) {
         state.checkmateSkipUsed[state.turn] = false;
-        state.logs.unshift({
-          text: '⏭ ' + PLAYERS[state.turn].short + ' has no pieces — turn skipped.',
-          color: '#9ca3af'
-        });
         continue;
       }
 
@@ -643,51 +719,60 @@
 
       if (!kingActive && !hasSafe) {
         state.checkmateSkipUsed[state.turn] = false;
-        state.logs.unshift({
-          text: '⏭ ' + PLAYERS[state.turn].short + ' (King toppled) has no legal moves — turn skipped.',
-          color: '#9ca3af'
-        });
         continue;
       }
 
       if (kingActive && !inCheck && !hasSafe) {
         state.checkmateSkipUsed[state.turn] = false;
         state.drawReason = 'Stalemate: ' + PLAYERS[state.turn].name + ' has no legal moves.';
-        state.logs.unshift({
-          text: '🤝 DRAW — ' + state.drawReason,
-          color: '#facc15'
-        });
-        return;
+        return false;
       }
 
       if (kingActive && inCheck && !hasSafe) {
+        var mate = (state.turn + 2) % 4;
+        if (!state.kingAlive[mate] || isPlayerInCheckmate(state, mate)) {
+          state.winnerTeam = 1 - PLAYERS[state.turn].team;
+          if (!state.kingAlive[mate]) {
+            state.winReason = 'Checkmate! ' + PLAYERS[state.turn].short + ' is in checkmate and ' + PLAYERS[mate].short + '\'s King is already down.';
+          } else {
+            state.winReason = 'Checkmate! Both ' + PLAYERS[state.turn].teamName + ' Kings are in checkmate.';
+          }
+          return true;
+        }
+
         if (!state.checkmateSkipUsed[state.turn]) {
           state.checkmateSkipUsed[state.turn] = true;
-          state.logs.unshift({
-            text: '❄️ ' + PLAYERS[state.turn].short + ' is in checkmate — turn frozen (1-turn skip)!',
-            color: '#ef4444'
-          });
           continue;
         }
         if (!hasAnyPseudoMove(state, state.turn, state.board, state.enPassant)) {
-          state.logs.unshift({
-            text: '⏭ ' + PLAYERS[state.turn].short + ' is in inescapable check with 0 moves — turn skipped.',
-            color: '#ef4444'
-          });
           continue;
         }
-        return;
+        return false;
       }
 
       state.checkmateSkipUsed[state.turn] = false;
-      return;
+      return false;
     }
 
     state.drawReason = 'No players have remaining playable moves.';
-    state.logs.unshift({
-      text: '🤝 DRAW — ' + state.drawReason,
-      color: '#facc15'
-    });
+    return false;
+  }
+
+  function finishTurnAndCheckRepetition(state, moverTeam, prevSnap, isIrreversible) {
+    if (isIrreversible) {
+      state.positionCounts = {};
+    }
+    var endedByCheckmate = advanceTurn(state, moverTeam);
+    annotateMoveCheckStatus(state, moverTeam, prevSnap, endedByCheckmate);
+    if (state.winnerTeam !== null || state.drawReason !== null) {
+      return true;
+    }
+    var repCount = recordPosition(state);
+    if (repCount >= 3) {
+      state.drawReason = 'Threefold Repetition: the same board position occurred 3 times.';
+      return true;
+    }
+    return false;
   }
 
   function applyMove(state, fr, fc, tr, tc) {
@@ -720,6 +805,7 @@
 
     state.history.push(snapshotState(state));
 
+    var prevEnemySnap = captureEnemyCheckSnapshot(state, piece.team);
     var target = state.board[tr][tc];
     var pInfo = PLAYERS[piece.player];
     var isEP = Boolean(moveObj.enPassant);
@@ -771,12 +857,6 @@
       });
     }
 
-    if (isPawnMove || isCapture) {
-      state.noProgressTurns = 0;
-    } else {
-      state.noProgressTurns++;
-    }
-
     if (piece.type === 'P' && (Math.abs(tr - fr) === 2 || Math.abs(tc - fc) === 2)) {
       state.enPassant[piece.player] = {
         skipR: (fr + tr) / 2,
@@ -793,10 +873,6 @@
       if (Array.isArray(state.checkmateSkipUsed)) {
         state.checkmateSkipUsed[target.player] = false;
       }
-      state.logs.unshift({
-        text: '👑 ' + PLAYERS[target.player].short + '\'s King TOPPLED! (Still active)',
-        color: '#ef4444'
-      });
 
       var enemyTeam = target.team;
       var enemyAlive = false;
@@ -807,21 +883,28 @@
       }
       if (!enemyAlive) {
         state.winnerTeam = piece.team;
+        state.winReason = 'Both opposing Kings have been toppled.';
         return { ok: true, ended: true };
       }
     }
 
     if (piece.type === 'P' && (tr === pInfo.promoRow || tc === pInfo.promoCol)) {
-      state.pendingPromo = { r: tr, c: tc, player: piece.player };
+      state.pendingPromo = {
+        r: tr,
+        c: tc,
+        player: piece.player,
+        prevEnemySnap: prevEnemySnap
+      };
       return { ok: true, pendingPromo: true };
     }
 
     if (checkEndgameDraws(state)) {
+      annotateMoveCheckStatus(state, piece.team, prevEnemySnap, false);
       return { ok: true, ended: true };
     }
 
-    advanceTurn(state);
-    return { ok: true };
+    var ended = finishTurnAndCheckRepetition(state, piece.team, prevEnemySnap, isPawnMove || isCapture);
+    return ended ? { ok: true, ended: true } : { ok: true };
   }
 
   function applyPromotion(state, newType) {
@@ -835,24 +918,51 @@
     var r = state.pendingPromo.r;
     var c = state.pendingPromo.c;
     var player = state.pendingPromo.player;
+    var prevEnemySnap = state.pendingPromo.prevEnemySnap || null;
     if (state.board[r][c]) {
       state.board[r][c].type = newType;
       state.board[r][c].lockedAxis = null;
-      state.logs.unshift({
-        text: '✨ ' + PLAYERS[player].short + ' promoted Pawn to ' + newType + ' at ' + coordName(r, c),
-        color: PLAYERS[player].color
-      });
+      if (state.logs && state.logs.length > 0) {
+        state.logs[0].text += ' =' + newType;
+      } else {
+        state.logs.unshift({
+          text: PLAYERS[player].short + ': ' + coordName(r, c) + ' =' + newType,
+          color: PLAYERS[player].color
+        });
+      }
     }
     state.pendingPromo = null;
 
+    var moverTeam = PLAYERS[player].team;
     if (checkEndgameDraws(state)) {
+      annotateMoveCheckStatus(state, moverTeam, prevEnemySnap, false);
       return { ok: true, ended: true };
     }
-    advanceTurn(state);
-    return { ok: true };
+    var ended = finishTurnAndCheckRepetition(state, moverTeam, prevEnemySnap, true);
+    return ended ? { ok: true, ended: true } : { ok: true };
   }
 
-  function applyUndo(state, actorLabel) {
+  function applyResign(state, playerIndex) {
+    if (state.winnerTeam !== null || state.drawReason !== null) {
+      return { ok: false, error: 'Game has already ended.' };
+    }
+    if (typeof playerIndex !== 'number' || playerIndex < 0 || playerIndex > 3 || Math.floor(playerIndex) !== playerIndex) {
+      return { ok: false, error: 'Invalid player index.' };
+    }
+
+    state.history.push(snapshotState(state));
+    state.pendingPromo = null;
+    var pInfo = PLAYERS[playerIndex];
+    state.winnerTeam = 1 - pInfo.team;
+    state.winReason = pInfo.short + ' resigned.';
+    state.logs.unshift({
+      text: pInfo.short + ': Resigned',
+      color: pInfo.color
+    });
+    return { ok: true, ended: true };
+  }
+
+  function applyUndo(state) {
     if (state.history.length === 0 || state.pendingPromo) {
       return { ok: false, error: 'Cannot undo right now.' };
     }
@@ -867,15 +977,10 @@
     state.captured = snap.captured;
     state.lastMove = snap.lastMove;
     state.winnerTeam = snap.winnerTeam;
+    state.winReason = snap.winReason || null;
     state.drawReason = snap.drawReason || null;
-    state.noProgressTurns = snap.noProgressTurns || 0;
+    state.positionCounts = clonePositionCounts(snap.positionCounts);
     state.logs = snap.logs;
-    if (actorLabel) {
-      state.logs.unshift({
-        text: '↩ ' + actorLabel + ' undid the last move.',
-        color: '#9ca3af'
-      });
-    }
     return { ok: true };
   }
 
@@ -891,15 +996,18 @@
     rotateCW: rotateCW,
     createInitialState: createInitialState,
     serializePublicState: serializePublicState,
+    getPositionKey: getPositionKey,
     getMovesForPiece: getMovesForPiece,
     getSafeMovesForPiece: getSafeMovesForPiece,
     getLegalMovesForPiece: getLegalMovesForPiece,
     hasAnySafeMove: hasAnySafeMove,
     countPlayerPieces: countPlayerPieces,
     isKingInCheck: isKingInCheck,
+    isPlayerInCheckmate: isPlayerInCheckmate,
     getCheckAlerts: getCheckAlerts,
     applyMove: applyMove,
     applyPromotion: applyPromotion,
+    applyResign: applyResign,
     applyUndo: applyUndo
   };
 });

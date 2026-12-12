@@ -53,6 +53,7 @@
     lastEndSignature: null,
     lastWasMyTurn: false,
     busyAction: false,
+    pendingResignSeat: null,
     toastTimer: null
   };
 
@@ -487,6 +488,8 @@
     el.victoryModal.classList.add('hidden');
     el.shareModal.classList.add('hidden');
     el.resetModal.classList.add('hidden');
+    el.resignModal.classList.add('hidden');
+    app.pendingResignSeat = null;
     el.serverPausedBanner.classList.add('hidden');
     showLobbyView();
     loadActiveRooms();
@@ -621,6 +624,8 @@
 
   function performReset() {
     el.resetModal.classList.add('hidden');
+    el.resignModal.classList.add('hidden');
+    app.pendingResignSeat = null;
     if (app.mode === 'offline') {
       app.offlineGame = Engine.createInitialState();
       app.selected = null;
@@ -632,6 +637,74 @@
       app.lastEndSignature = null;
       el.victoryModal.classList.add('hidden');
       sendRoomAction({ type: 'reset' }).catch(function () {});
+    }
+  }
+
+  function openResignModal(seatIndex) {
+    var game = getActiveGame();
+    if (!game || game.winnerTeam !== null || game.drawReason !== null) return;
+    if (!canIControlSeat(seatIndex)) {
+      showToast('You can only resign a player you control.', true);
+      return;
+    }
+
+    var p = PLAYERS[seatIndex];
+    var mateIdx = (seatIndex + 2) % 4;
+    var mate = PLAYERS[mateIdx];
+    var oppTeamName = p.team === 0 ? 'Team B (Amber & Crimson)' : 'Team A (Blue & Teal)';
+    var mateSeat = (app.mode === 'online' && app.room) ? app.room.seats[mateIdx] : null;
+    var willTransfer =
+      app.mode === 'online' &&
+      app.room &&
+      !app.room.freeControl &&
+      game.kingAlive[mateIdx] &&
+      Boolean(mateSeat && mateSeat.clientId && mateSeat.clientId !== app.clientId);
+
+    app.pendingResignSeat = seatIndex;
+    el.resignModalTitle.textContent = 'Resign ' + p.name + '?';
+
+    if (willTransfer) {
+      el.resignModalDesc.textContent =
+        'Control of ' + p.name + ' will be transferred to ' + mateSeat.name + ' (' + mate.short + ').';
+      el.confirmResignBtn.textContent = 'Transfer Seat';
+    } else if (!game.kingAlive[mateIdx]) {
+      el.resignModalDesc.textContent =
+        mate.name + '\'s King is already down. Resigning will end the game and ' + oppTeamName + ' will win.';
+      el.confirmResignBtn.textContent = 'Resign Game';
+    } else if (mateSeat && mateSeat.clientId === app.clientId) {
+      el.resignModalDesc.textContent =
+        'You also control ' + mate.name + '. Resigning will end the game and ' + oppTeamName + ' will win.';
+      el.confirmResignBtn.textContent = 'Resign Game';
+    } else {
+      el.resignModalDesc.textContent =
+        'Resigning will end the game and ' + oppTeamName + ' will win.';
+      el.confirmResignBtn.textContent = 'Resign Game';
+    }
+
+    el.resignModal.classList.remove('hidden');
+  }
+
+  function performResign() {
+    var seatIndex = app.pendingResignSeat;
+    app.pendingResignSeat = null;
+    el.resignModal.classList.add('hidden');
+    if (seatIndex === null || seatIndex === undefined) return;
+
+    if (app.mode === 'offline') {
+      var res = Engine.applyResign(app.offlineGame, seatIndex);
+      if (!res.ok) {
+        showToast(res.error || 'Could not resign.', true);
+      } else {
+        app.selected = null;
+        app.validMoves = [];
+      }
+      renderAll();
+    } else {
+      sendRoomAction({ type: 'resign', seat: seatIndex }).then(function (data) {
+        if (data && data.outcome === 'transferred' && data.transferredTo) {
+          showToast('Transferred ' + PLAYERS[seatIndex].name + ' to ' + data.transferredTo + '.');
+        }
+      }).catch(function () {});
     }
   }
 
@@ -882,11 +955,16 @@
       }
     }
 
-    var progSpan = document.createElement('span');
-    progSpan.className = 'progress-counter' + (game.noProgressTurns >= 160 ? ' warn' : '');
-    progSpan.title = 'Consecutive active turns without a pawn move or capture (draw at 200)';
-    progSpan.textContent = 'No-Progress: ' + game.noProgressTurns + ' / 200';
-    el.alertBadges.appendChild(progSpan);
+    var repCount = typeof game.repetitionCount === 'number'
+      ? game.repetitionCount
+      : ((game.positionCounts && Engine.getPositionKey) ? (game.positionCounts[Engine.getPositionKey(game)] || 1) : 1);
+    if (game.winnerTeam === null && game.drawReason === null && repCount >= 2) {
+      var repSpan = document.createElement('span');
+      repSpan.className = 'progress-counter warn';
+      repSpan.title = 'Same board position repeated (draw at 3)';
+      repSpan.textContent = 'Repeat: ' + repCount + ' / 3';
+      el.alertBadges.appendChild(repSpan);
+    }
   }
 
   function renderPlayers() {
@@ -1012,6 +1090,21 @@
         capsRow.innerHTML = capsHtml;
         card.appendChild(capsRow);
 
+        var gameOngoing = game.winnerTeam === null && game.drawReason === null;
+        if (gameOngoing && canIControlSeat(p.id)) {
+          var resignRow = document.createElement('div');
+          resignRow.className = 'player-card-actions';
+          var resignBtn = document.createElement('button');
+          resignBtn.type = 'button';
+          resignBtn.className = 'btn btn-danger seat-btn resign-btn';
+          resignBtn.textContent = 'Resign';
+          resignBtn.addEventListener('click', function () {
+            openResignModal(p.id);
+          });
+          resignRow.appendChild(resignBtn);
+          card.appendChild(resignRow);
+        }
+
         el.playersGrid.appendChild(card);
       })(PLAYERS[visualOrder[i]], visualCorners[i]);
     }
@@ -1075,11 +1168,16 @@
       endSig = 'W:' + game.winnerTeam + ':' + (game.historyLength || (game.history && game.history.length) || 0);
       var teamName = game.winnerTeam === 0 ? 'Team A (Blue & Teal)' : 'Team B (Amber & Crimson)';
       el.victoryTitle.textContent = teamName + ' Wins!';
-      el.victoryDesc.textContent = 'Both opposing Kings have been toppled.';
+      el.victoryDesc.textContent = game.winReason || 'Both opposing Kings have been toppled.';
     } else if (game.drawReason !== null) {
       endSig = 'D:' + game.drawReason + ':' + (game.historyLength || (game.history && game.history.length) || 0);
       el.victoryTitle.textContent = 'Draw!';
       el.victoryDesc.textContent = game.drawReason;
+    }
+
+    if (endSig) {
+      el.resignModal.classList.add('hidden');
+      app.pendingResignSeat = null;
     }
 
     var canResetNow = app.mode === 'offline' || isHost();
@@ -1157,6 +1255,12 @@
       resetModal: document.getElementById('resetModal'),
       cancelResetBtn: document.getElementById('cancelResetBtn'),
       confirmResetBtn: document.getElementById('confirmResetBtn'),
+
+      resignModal: document.getElementById('resignModal'),
+      resignModalTitle: document.getElementById('resignModalTitle'),
+      resignModalDesc: document.getElementById('resignModalDesc'),
+      cancelResignBtn: document.getElementById('cancelResignBtn'),
+      confirmResignBtn: document.getElementById('confirmResignBtn'),
 
       promoModal: document.getElementById('promoModal'),
       promoGrid: document.getElementById('promoGrid'),
@@ -1260,6 +1364,19 @@
     el.confirmResetBtn.addEventListener('click', performReset);
     el.resetModal.addEventListener('click', function (e) {
       if (e.target === el.resetModal) el.resetModal.classList.add('hidden');
+    });
+
+    // Resign confirmation modal events
+    el.cancelResignBtn.addEventListener('click', function () {
+      el.resignModal.classList.add('hidden');
+      app.pendingResignSeat = null;
+    });
+    el.confirmResignBtn.addEventListener('click', performResign);
+    el.resignModal.addEventListener('click', function (e) {
+      if (e.target === el.resignModal) {
+        el.resignModal.classList.add('hidden');
+        app.pendingResignSeat = null;
+      }
     });
 
     // Victory modal events

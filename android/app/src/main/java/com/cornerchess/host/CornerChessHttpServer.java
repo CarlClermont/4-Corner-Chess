@@ -742,12 +742,6 @@ public final class CornerChessHttpServer {
                         return errorResp(403, "Claim a seat or be room host to change table mode.");
                     }
                     room.freeControl = body.optBoolean("enabled", false);
-                    room.game.logs.add(0, new CornerChessEngine.LogEntry(
-                        room.freeControl
-                            ? "\uD83D\uDD13 Table switched to Free Control (anyone can move any seat)."
-                            : "\uD83D\uDD12 Table switched to Seated Control (players move their own seats).",
-                        "#9ca3af"
-                    ));
                     broadcastRoomLocked(room, true);
                     return okRoomResp(room);
                 }
@@ -788,11 +782,53 @@ public final class CornerChessHttpServer {
                     return okRoomResp(room);
                 }
 
+                if ("resign".equals(type)) {
+                    if (!body.has("seat") || body.isNull("seat")) {
+                        return errorResp(400, "Invalid seat index.");
+                    }
+                    int resignSeat = body.optInt("seat", -1);
+                    if (resignSeat < 0 || resignSeat > 3) {
+                        return errorResp(400, "Invalid seat index.");
+                    }
+                    if (room.game.winnerTeam != null || room.game.drawReason != null) {
+                        return errorResp(400, "Game has already ended.");
+                    }
+                    if (!clientControlsSeatLocked(room, clientId, resignSeat)) {
+                        return errorResp(403, "You can only resign a player you control.");
+                    }
+
+                    int mateIdx = (resignSeat + 2) % 4;
+                    SeatHolder mateSeat = room.seats[mateIdx];
+                    boolean canTransferToMate = room.game.kingAlive[mateIdx]
+                        && !room.freeControl
+                        && mateSeat != null
+                        && mateSeat.clientId != null
+                        && !clientId.equals(mateSeat.clientId);
+
+                    if (canTransferToMate) {
+                        room.seats[resignSeat] = new SeatHolder(mateSeat.clientId, mateSeat.name, System.currentTimeMillis());
+                        broadcastRoomLocked(room, true);
+                        JSONObject o = new JSONObject();
+                        o.put("room", serializeRoom(room));
+                        o.put("outcome", "transferred");
+                        o.put("transferredTo", mateSeat.name);
+                        return new ActionHttpResponse(200, o.toString());
+                    }
+
+                    CornerChessEngine.ActionResult res = CornerChessEngine.applyResign(room.game, resignSeat);
+                    if (!res.ok) return errorResp(400, res.error);
+                    broadcastRoomLocked(room, true);
+                    JSONObject o = new JSONObject();
+                    o.put("room", serializeRoom(room));
+                    o.put("outcome", "ended");
+                    return new ActionHttpResponse(200, o.toString());
+                }
+
                 if ("undo".equals(type)) {
                     if (!clientId.equals(room.hostClientId)) {
                         return errorResp(403, "Only the room host can undo moves.");
                     }
-                    CornerChessEngine.ActionResult res = CornerChessEngine.applyUndo(room.game, client.name);
+                    CornerChessEngine.ActionResult res = CornerChessEngine.applyUndo(room.game);
                     if (!res.ok) return errorResp(400, res.error);
                     broadcastRoomLocked(room, true);
                     return okRoomResp(room);
@@ -803,7 +839,6 @@ public final class CornerChessHttpServer {
                         return errorResp(403, "Only the room host can reset the game.");
                     }
                     room.game = CornerChessEngine.createInitialState();
-                    room.game.logs.add(0, new CornerChessEngine.LogEntry("\uD83D\uDD04 " + client.name + " started a fresh game.", "#9ca3af"));
                     broadcastRoomLocked(room, true);
                     return okRoomResp(room);
                 }

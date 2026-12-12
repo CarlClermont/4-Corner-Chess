@@ -151,9 +151,9 @@
             <p><strong>Center Void:</strong> The center 2×2 chasm (f6–g7) is impassable. No piece may land on or slide through it; Knights may leap over it.</p>
             <p><strong>Pawns:</strong> Pawns move 1 square straight (or 2 on their first move) in either forward direction away from their home corner, and capture 1 square diagonally forward. Once a pawn enters or crosses either center band (rows 6–7 or columns f–g), it locks to that forward axis for the rest of the game. Pawns promote upon reaching either far edge of the board.</p>
             <p><strong>En Passant:</strong> Moving a pawn 2 squares creates an En Passant target on its skipped square until that player's next turn, allowing either opponent to capture it. If any piece lands on the skipped square first, the target is cleared.</p>
-            <p><strong>Check &amp; 1-Turn Checkmate Freeze:</strong> You cannot move into check, and must escape check if able. If your turn begins in checkmate with no legal move to save your King, your turn is skipped once (1-turn freeze). If your King is still in checkmate on your following turn, you unfreeze and may play any move.</p>
-            <p><strong>Capturing Kings &amp; Winning:</strong> If your King is captured, your remaining pieces stay in play. Capture both enemy Kings to win.</p>
-            <p><strong>Skipped Turns &amp; Draws:</strong> A player with no pieces—or a toppled-King player with no legal moves—is skipped. The game is a draw by <strong>Stalemate</strong> (a player with a live King is not in check and has no legal moves), <strong>Insufficient Mating Material</strong> (no Pawns, Queens, or Rooks remain and each team has at most 1 Knight or Bishop), or <strong>50 Rounds Without Progress</strong> (200 consecutive active turns without a pawn move or capture).</p>
+            <p><strong>Check &amp; Checkmate:</strong> You cannot move into check, and must escape check if able. If your turn begins in checkmate while your teammate's King is still safe, your turn is frozen once (1-turn skip); if still in checkmate on your following turn, you unfreeze and may play any move. If the 2nd player on a team is in checkmate (with their teammate's King already down or also in checkmate), the game ends immediately.</p>
+            <p><strong>Capturing Kings, Resigning &amp; Winning:</strong> If your King is captured, your remaining pieces stay in play. Win by capturing both enemy Kings, checkmating the 2nd enemy player, or by resignation. Resigning a seat while your teammate's King is still up hands control of your seat to your teammate (unless you control both seats, or their King is already down, which ends the game).</p>
+            <p><strong>Skipped Turns &amp; Draws:</strong> A player with no pieces—or a toppled-King player with no legal moves—is skipped. The game is a draw by <strong>Stalemate</strong> (a player with a live King is not in check and has no legal moves), <strong>Insufficient Mating Material</strong> (no Pawns, Queens, or Rooks remain and each team has at most 1 Knight or Bishop), or <strong>Threefold Repetition</strong> (the exact same board position occurs 3 times).</p>
           </div>
         </details>
       </aside>
@@ -198,6 +198,18 @@
       <div class="share-btn-row" style="margin-bottom:0;">
         <button id="cancelResetBtn" class="btn" type="button">Cancel</button>
         <button id="confirmResetBtn" class="btn btn-danger" type="button">Reset Board</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Resign Confirmation Modal -->
+  <div id="resignModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="resignModalTitle">
+    <div class="modal-card">
+      <h2 id="resignModalTitle">Resign?</h2>
+      <p id="resignModalDesc"></p>
+      <div class="share-btn-row" style="margin-bottom:0;">
+        <button id="cancelResignBtn" class="btn" type="button">Cancel</button>
+        <button id="confirmResignBtn" class="btn btn-danger" type="button">Resign</button>
       </div>
     </div>
   </div>

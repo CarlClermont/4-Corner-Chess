@@ -265,6 +265,10 @@ function createAppServer(options) {
         };
         if (!Array.isArray(room.game.history)) room.game.history = [];
         if (!Array.isArray(room.game.logs)) room.game.logs = [];
+        if (!room.game.positionCounts || typeof room.game.positionCounts !== 'object') {
+          room.game.positionCounts = {};
+        }
+        if (room.game.winReason === undefined) room.game.winReason = null;
         rooms.set(code, room);
         loaded++;
       }
@@ -548,12 +552,6 @@ function createAppServer(options) {
         return { status: 403, error: 'Claim a seat or be room host to change table mode.' };
       }
       room.freeControl = Boolean(body.enabled);
-      room.game.logs.unshift({
-        text: room.freeControl
-          ? '🔓 Table switched to Free Control (anyone can move any seat).'
-          : '🔒 Table switched to Seated Control (players move their own seats).',
-        color: '#9ca3af'
-      });
       broadcastRoom(room, true);
       return { status: 200, room: serializeRoom(room) };
     }
@@ -600,11 +598,53 @@ function createAppServer(options) {
       return { status: 200, room: serializeRoom(room) };
     }
 
+    if (type === 'resign') {
+      var resignSeat = body.seat;
+      if (!Number.isInteger(resignSeat) || resignSeat < 0 || resignSeat > 3) {
+        return { status: 400, error: 'Invalid seat index.' };
+      }
+      if (room.game.winnerTeam !== null || room.game.drawReason !== null) {
+        return { status: 400, error: 'Game has already ended.' };
+      }
+      if (!clientControlsSeat(room, clientId, resignSeat)) {
+        return { status: 403, error: 'You can only resign a player you control.' };
+      }
+
+      var mateIdx = (resignSeat + 2) % 4;
+      var mateSeat = room.seats[mateIdx];
+      var canTransferToMate =
+        room.game.kingAlive[mateIdx] &&
+        !room.freeControl &&
+        Boolean(mateSeat && mateSeat.clientId && mateSeat.clientId !== clientId);
+
+      if (canTransferToMate) {
+        room.seats[resignSeat] = {
+          clientId: mateSeat.clientId,
+          name: mateSeat.name || getClientName(room, mateSeat.clientId),
+          claimedAt: Date.now()
+        };
+        broadcastRoom(room, true);
+        return {
+          status: 200,
+          room: serializeRoom(room),
+          outcome: 'transferred',
+          transferredTo: room.seats[resignSeat].name
+        };
+      }
+
+      var resignResult = Engine.applyResign(room.game, resignSeat);
+      if (!resignResult.ok) {
+        return { status: 400, error: resignResult.error };
+      }
+      broadcastRoom(room, true);
+      return { status: 200, room: serializeRoom(room), outcome: 'ended' };
+    }
+
     if (type === 'undo') {
       if (room.hostClientId !== clientId) {
         return { status: 403, error: 'Only the room host can undo moves.' };
       }
-      var undoResult = Engine.applyUndo(room.game, client.name);
+      var undoResult = Engine.applyUndo(room.game);
       if (!undoResult.ok) {
         return { status: 400, error: undoResult.error };
       }
@@ -617,10 +657,6 @@ function createAppServer(options) {
         return { status: 403, error: 'Only the room host can reset the game.' };
       }
       room.game = Engine.createInitialState();
-      room.game.logs.unshift({
-        text: '🔄 ' + client.name + ' started a fresh game.',
-        color: '#9ca3af'
-      });
       broadcastRoom(room, true);
       return { status: 200, room: serializeRoom(room) };
     }
@@ -815,7 +851,10 @@ function createAppServer(options) {
           if (result.error) {
             sendJson(res, result.status, { error: result.error });
           } else {
-            sendJson(res, result.status, { room: result.room });
+            var payload = { room: result.room };
+            if (result.outcome) payload.outcome = result.outcome;
+            if (result.transferredTo) payload.transferredTo = result.transferredTo;
+            sendJson(res, result.status, payload);
           }
         });
         return;
